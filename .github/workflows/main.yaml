@@ -34,3 +34,25 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
     with:
       archive_name_prefix: mujoco_ros_io
+
+  ci-rollup:
+    if: always()
+    needs: [call-docker-build, call-release]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all applicable jobs to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          printf '%s\n' "$NEEDS" | jq -e --arg ref "$GITHUB_REF" '
+            length > 0 and all(to_entries[];
+              .value.result == "success" or (
+                .key == "call-release" and
+                .value.result == "skipped" and
+                ($ref | startswith("refs/tags/") | not)
+              )
+            )
+          '

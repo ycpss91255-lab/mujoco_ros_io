@@ -2,36 +2,38 @@
 
 [繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md)
 
-ROS 2 Jazzy I/O plugin for the MuJoCo simulator. The planned plugin will load
-through `MJ_IO_PLUGIN` and receive sensor frames from MuJoCo's `OutputHub`.
-The plugin image will include the ROS dependencies so the simulator image can
-stay ROS-free. The scope is ROS 2 only.
+ROS 2 Jazzy I/O plugin for the MuJoCo simulator.
 
-## Current Status
+## Build and run
 
-The plugin is in development. [#2](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/2)
-tracks implementation, [#3](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/3)
-tracks the image, and [#4](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/4)
-tracks integration verification.
+```bash
+bash script/build-mujoco-base.sh
+docker build --target runtime --label owner=mujoco_ros_io-3 -t mujoco-ros-io:local .
+docker run --rm --label owner=mujoco_ros_io-3 --network host --ipc host \
+  mujoco-ros-io:local mj-up headless --steps 15000
+```
 
-## Planned Topic Contract
+The build script checks out the MuJoCo revision in `config/mujoco.sha` and builds its `stream` target as `mujoco-stream:pinned`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
-| Direction | Topic or stream | Purpose |
+With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
+
+The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. On the same host, set `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and `ROS_DOMAIN_ID=73` for ROS clients. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
+
+## Topics
+
+| Direction | Topic | Purpose |
 | --- | --- | --- |
 | Publish | `/clock` | Simulation time |
 | Publish | `/joint_states` | Joint feedback |
-| Subscribe | `/joint_command` | Interpret commands according to each joint's drive mode |
-| Publish | Camera image, depth, LiDAR, IMU | Sensor data for sensors present in the scene |
-| Subscribe | `/cmd_vel` | Velocity commands for scenes with a chassis |
+| Subscribe | `/joint_command` | Commands for supported joint drive modes (position, velocity or effort) |
+| Subscribe | `/cmd_vel` | Velocity command for a supported chassis |
+| Publish | `/<sensor>/color/image_raw`, `/<sensor>/color/camera_info` | RGB images and calibration |
+| Publish | `/<sensor>/depth/image_raw`, `/<sensor>/depth/camera_info` | Depth images and calibration |
+| Publish | `/<sensor>/scan` | 2D LiDAR scan |
+| Publish | `/<sensor>/points` | 3D LiDAR point cloud |
+| Publish | `/<sensor>/data` | IMU data |
 
-## Planned Dependencies
-
-- MuJoCo simulator with `MJ_IO_PLUGIN` and `OutputHub`
-- ROS 2 Jazzy in the plugin image
-
-**Difference from isaac_ros_io.** The topic contract follows
-[isaac_ros_io](https://github.com/ycpss91255-lab/isaac_ros_io), which uses ROS 2
-Humble. This plugin targets Jazzy.
+Sensor publishers are implemented in the plugin. They require MuJoCo to register its `OutputHub` through `register_output`, which is pending upstream. A supported chassis camera uses `/camera_bot/camera` as its prefix.
 
 ## Origin
 

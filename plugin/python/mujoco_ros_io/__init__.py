@@ -187,10 +187,16 @@ class _Plugin:
 
 
 def _configure_ros_environment(environment):
-    return (
-        environment.setdefault("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
-        environment.setdefault("ROS_DOMAIN_ID", "73"),
-    )
+    discovery = environment.get("ROS_AUTOMATIC_DISCOVERY_RANGE")
+    override = environment.get("MJ_ROS_DISCOVERY_RANGE")
+    if override:
+        discovery = override
+    elif not discovery or discovery == "SUBNET":
+        discovery = "LOCALHOST"
+    domain = environment.get("ROS_DOMAIN_ID") or "73"
+    environment["ROS_AUTOMATIC_DISCOVERY_RANGE"] = discovery
+    environment["ROS_DOMAIN_ID"] = domain
+    return discovery, domain
 
 
 def setup(model, data, config):

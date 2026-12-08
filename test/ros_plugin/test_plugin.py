@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import time
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -285,7 +288,11 @@ def test_close_releases_graph_and_reload_replaces_node(peer):
 
 @pytest.mark.parametrize(("configured", "effective"), [
     ({}, ("LOCALHOST", "73")),
-    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"}, ("SUBNET", "73")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "", "ROS_DOMAIN_ID": ""}, ("LOCALHOST", "73")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"}, ("LOCALHOST", "73")),
+    ({"MJ_ROS_DISCOVERY_RANGE": "SUBNET", "ROS_DOMAIN_ID": "0"}, ("SUBNET", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET", "MJ_ROS_DISCOVERY_RANGE": ""},
+     ("LOCALHOST", "73")),
     ({"ROS_DOMAIN_ID": "0"}, ("LOCALHOST", "0")),
     ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "OFF", "ROS_DOMAIN_ID": "31"}, ("OFF", "31")),
 ])
@@ -295,6 +302,22 @@ def test_ros_environment_defaults_and_explicit_values(configured, effective):
     env = dict(configured)
     assert _configure_ros_environment(env) == effective
     assert (env["ROS_AUTOMATIC_DISCOVERY_RANGE"], env["ROS_DOMAIN_ID"]) == effective
+
+
+def test_ros_environment_after_jazzy_setup():
+    env = os.environ.copy()
+    for name in ("ROS_AUTOMATIC_DISCOVERY_RANGE", "ROS_DOMAIN_ID", "MJ_ROS_DISCOVERY_RANGE"):
+        env.pop(name, None)
+    subprocess.run(
+        ["bash", "-ec", 'source /opt/ros/jazzy/setup.bash; exec "$@"', "bash",
+         sys.executable, "-c", """
+import os
+from mujoco_ros_io import _configure_ros_environment
+
+assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
+assert _configure_ros_environment(os.environ) == ("LOCALHOST", "73")
+"""], env=env, check=True,
+    )
 
 
 @pytest.mark.parametrize(("orthographic", "expected"), [(False, 90.0), (True, None)])

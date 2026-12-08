@@ -1,7 +1,9 @@
 import os
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
 from geometry_msgs.msg import Twist
 from rosgraph_msgs.msg import Clock
@@ -10,10 +12,12 @@ from sensor_msgs.msg import JointState
 
 def simulate(state):
     import mujoco
-    from mujoco_ros_io import setup
+    from mj_devkit.io import attach_io
 
-    assert "ROS_DOMAIN_ID" not in os.environ
-    assert "ROS_AUTOMATIC_DISCOVERY_RANGE" not in os.environ
+    assert not os.environ.get("ROS_DOMAIN_ID")
+    assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
+    assert not os.environ.get("MJ_ROS_DISCOVERY_RANGE")
+    os.environ["MJ_IO_PLUGIN"] = "mujoco_ros_io:setup"
     model = mujoco.MjModel.from_xml_string("""
       <mujoco>
         <worldbody>
@@ -28,15 +32,17 @@ def simulate(state):
       </mujoco>
     """)
     data = mujoco.MjData(model)
-    plugin = setup(model, data, None)
-    try:
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        assert os.environ["ROS_DOMAIN_ID"] == "73"
         (state / "ready").touch()
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             if (state / "abort").exists():
                 return
             data.time += 0.02
-            plugin.publish(model, data)
+            sim.publisher.publish(model, data)
             if abs(data.ctrl[0] - 8.0) < 1e-8 and abs(data.ctrl[1] - 8.0) < 1e-8:
                 (state / "applied").touch()
                 if (state / "matched").exists():
@@ -46,15 +52,13 @@ def simulate(state):
                 assert list(data.ctrl) == [0.0, 0.0], data.ctrl
             time.sleep(0.02)
         raise AssertionError("Matched peer command never reached the simulation")
-    finally:
-        plugin.close()
 
 
 def probe(state, isolated):
     import rclpy
 
     deadline = time.monotonic() + 15
-    while not (state / "ready").exists():
+    while state is not None and not (state / "ready").exists():
         assert time.monotonic() < deadline, "Simulator startup timed out"
         time.sleep(0.05)
     rclpy.init(args=[])
@@ -83,16 +87,21 @@ def probe(state, isolated):
                 print("LOCALHOST domain 73 received clock and joints and reached cmd_vel", flush=True)
                 return
         assert isolated, f"Matched peer did not complete round trip: {seen}"
-        print("SUBNET domain 0 found no plugin endpoints and received no samples", flush=True)
+        print(f"SUBNET domain {node.context.get_domain_id()} found no plugin endpoints "
+              "and received no samples", flush=True)
     finally:
         node.destroy_node()
         rclpy.shutdown()
 
 
 if __name__ == "__main__":
-    mode, directory = sys.argv[1:3]
-    if mode == "simulate":
-        simulate(Path(directory))
+    mode = sys.argv[1]
+    if mode == "remote":
+        assert os.environ["ROS_DOMAIN_ID"] == "73"
+        assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
+        probe(None, isolated=True)
+    elif mode == "simulate":
+        simulate(Path(sys.argv[2]))
     else:
         assert mode in ("isolated", "matched")
-        probe(Path(directory), mode == "isolated")
+        probe(Path(sys.argv[2]), mode == "isolated")

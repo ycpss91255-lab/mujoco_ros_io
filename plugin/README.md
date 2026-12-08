@@ -1,7 +1,11 @@
 # MuJoCo ROS 2 Jazzy 插件
 
-以 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 啟用。啟動時，插件會對未設定的環境變數使用 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 和 `ROS_DOMAIN_ID=73`，並記錄生效的設定。通訊端需使用相同的 domain；預設探索限於本機。若要使用一般子網路探索，可在啟動模擬器前設定 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET ROS_DOMAIN_ID=0`。
+以 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 啟用。插件預設使用 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 與 `ROS_DOMAIN_ID=73`，並在啟動時記錄生效值。預設通訊端也要在同一主機、使用 domain 73。
 
-這兩個預設值會寫入整個 Python 程序的環境。之後在同一程序初始化的 rclpy 或其他 ROS context 也會讀到這些值。調整設定時，請先設定環境變數，再啟動模擬器。
+Jazzy 的 `setup.bash` 可能填入 `SUBNET`，且程序環境只保留值。插件會將繼承的 `SUBNET` 和空值視為預設，使用 `LOCALHOST`。若需要子網探索，請設定 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 再啟動模擬器。`MJ_ROS_DISCOVERY_RANGE` 優先於 ROS 原生探索設定。其他非空的 `ROS_AUTOMATIC_DISCOVERY_RANGE` 值與明確設定的 `ROS_DOMAIN_ID`（含 0）會保留。若要使用一般的 domain 0 與子網探索，設定 `MJ_ROS_DISCOVERY_RANGE=SUBNET ROS_DOMAIN_ID=0`。
+
+插件在初始化 ROS context 前更新整個 Python 程序的環境。之後在同一程序內初始化的 rclpy 或其他 ROS context 也會讀到這些值。請在啟動模擬器前完成設定。顯式設定的 ROS 靜態探索同儕及 DDS 設定也會影響探索範圍。
+
+使用 `bash test/ros_plugin/run_isolation.sh SIMULATOR WORK PYTHON MUJOCO_CHECKOUT` 驗證 Jazzy 正常啟動環境。測試可再接一個遠端執行命令，透過標準輸入傳入 Python 探針。該命令須在另一台主機的 `ros:jazzy` 容器以 host network 啟動，source Jazzy 環境、設定 domain 73，再執行 `python3 - remote`。
 
 倉庫底盤每步依 `/cmd_vel` 更新輪速。啟動時尚未收到指令，或指令已達 0.5 秒模擬時間的逾時，兩輪控制值會寫為零。同一步收到的輪子 `/joint_command` 優先套用。下一步會再次依 `/cmd_vel` 更新輪速。

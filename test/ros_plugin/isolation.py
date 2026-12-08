@@ -33,6 +33,8 @@ def simulate(state):
         (state / "ready").touch()
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
+            if (state / "abort").exists():
+                return
             data.time += 0.02
             plugin.publish(model, data)
             if abs(data.ctrl[0] - 8.0) < 1e-8 and abs(data.ctrl[1] - 8.0) < 1e-8:

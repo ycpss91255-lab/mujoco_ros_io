@@ -1,0 +1,14 @@
+[package]
+name = "mujoco_ros_io"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+futures = "0.3"
+pyo3 = { version = "0.23", features = ["abi3-py311"] }
+r2r = "=0.9.5"
+r2r_rcl = "=0.9.5"

@@ -1,0 +1,342 @@
+import os
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from types import SimpleNamespace
+
+import mujoco
+import numpy as np
+import pytest
+import rclpy
+from geometry_msgs.msg import Twist
+from mj_devkit.io import attach_io, load_io_plugin
+from mj_devkit.output import OutputHub
+from rclpy.duration import Duration
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import QoSProfile
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import CameraInfo, Image, JointState
+
+
+@pytest.fixture
+def peer(monkeypatch):
+    monkeypatch.setenv("ROS_DOMAIN_ID", "73")
+    monkeypatch.setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST")
+    context = rclpy.Context()
+    rclpy.init(context=context)
+    node = rclpy.create_node("plugin_test", context=context)
+    executor = SingleThreadedExecutor(context=context)
+    executor.add_node(node)
+    try:
+        yield node
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.shutdown(context=context)
+
+
+def wait_for(peer, predicate, step):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and not predicate():
+        step()
+        peer.executor.spin_once(timeout_sec=0.02)
+    assert predicate()
+
+
+@pytest.mark.parametrize("unsupported_gain", ['gaintype="affine" gainprm="1 1"', 'gainprm="2"'])
+def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    assert load_io_plugin().__name__ == "setup"
+    model = mujoco.MjModel.from_xml_string(f"""
+        <mujoco>
+          <worldbody>
+            <camera name="camera" fovy="90"/>
+            <body><joint name="p"/><geom size=".1"/></body>
+            <body><joint name="v"/><geom size=".1"/></body>
+            <body><joint name="e"/><geom size=".1"/></body>
+            <body><joint name="unsupported"/><geom size=".1"/></body>
+          </worldbody>
+          <actuator>
+            <position joint="p" kp="5"/>
+            <velocity joint="v" kv="5"/>
+            <motor joint="e"/>
+            <general joint="unsupported" {unsupported_gain}/>
+          </actuator>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    clocks, joints, images, calibrations = [], [], [], []
+    qos = QoSProfile(depth=1)
+    peer.create_subscription(Clock, "/clock", clocks.append, qos)
+    peer.create_subscription(JointState, "/joint_states", joints.append, qos)
+    peer.create_subscription(Image, "/camera/color/image_raw", images.append, qos)
+    peer.create_subscription(CameraInfo, "/camera/color/camera_info", calibrations.append, qos)
+    command = peer.create_publisher(JointState, "/joint_command", qos)
+    pixels = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
+    hub = OutputHub((("camera", "rgb", lambda: pixels),), lambda: None)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        sim.publisher.register_output(hub)
+        msg = JointState(
+            name=["p", "v", "e", "unsupported"],
+            position=[0.1] * 4,
+            velocity=[0.2] * 4,
+            effort=[0.3] * 4,
+        )
+
+        def step():
+            command.publish(msg)
+            mujoco.mj_step(model, data)
+            sim.publisher.publish(model, data)
+
+        topics = ("/clock", "/joint_states", "/camera/color/image_raw", "/camera/color/camera_info")
+        wait_for(peer, lambda: command.get_subscription_count() == 1
+                 and all(peer.count_publishers(topic) == 1 for topic in topics), lambda: None)
+        started = time.monotonic()
+        for effort in (0.3, 0.4, 0.5):
+            msg.effort = [effort] * 4
+            wait_for(peer, lambda: np.allclose(data.ctrl, [0.1, 0.2, effort, 0.0]), step)
+        warning = "ignoring command to joint unsupported: unsupported actuator"
+        warnings = capfd.readouterr().err.count(warning)
+        assert 1 <= warnings <= 1 + int(time.monotonic() - started)
+        wait_for(peer, lambda: clocks and joints and images and calibrations,
+                 lambda: hub.step(data.time))
+
+        def stamp(message):
+            return message.header.stamp.sec, message.header.stamp.nanosec
+        assert joints[-1].name == ["p", "v", "e", "unsupported"]
+        assert len(joints[-1].effort) == 4
+        assert joints[-1].header.stamp.nanosec > 0
+        by_stamp = {stamp(message): message for message in calibrations}
+        image = next(message for message in reversed(images) if stamp(message) in by_stamp)
+        assert (image.encoding, image.height, image.width, image.step) == ("rgb8", 2, 3, 9)
+        assert image.header.frame_id == "camera_color_optical_frame"
+        assert bytes(image.data) == pixels.tobytes()
+        calibration = by_stamp[stamp(image)]
+        assert calibration.header.frame_id == image.header.frame_id
+        assert (calibration.k[0], calibration.k[2], calibration.k[5]) == pytest.approx((1, 1.5, 1))
+    assert not hub.subscribers
+    sim.publisher.close()
+
+
+def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <worldbody>
+            <body><joint name="a"/><geom size=".1"/></body>
+            <body><joint name="b"/><geom size=".1"/></body>
+          </worldbody>
+          <actuator><position joint="a"/><position joint="b"/></actuator>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    first = peer.create_publisher(JointState, "/joint_command", 1)
+    second = peer.create_publisher(JointState, "/joint_command", 1)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        wait_for(peer, lambda: first.get_subscription_count() == second.get_subscription_count() == 1,
+                 lambda: None)
+        for index, (publisher, name) in enumerate(((first, "a"), (second, "b"))):
+            warmup = JointState(name=[name], position=[0.5])
+
+            def step():
+                publisher.publish(warmup)
+                sim.publisher.publish(model, data)
+
+            wait_for(peer, lambda: data.ctrl[index] == 0.5, step)
+        time.sleep(0.05)
+        sim.publisher.publish(model, data)
+        data.ctrl[:] = 0
+        for publisher, name, value in ((first, "a", 0.1), (second, "b", 0.2)):
+            publisher.publish(JointState(name=[name], position=[value]))
+            assert publisher.wait_for_all_acked(Duration(seconds=2))
+            time.sleep(0.05)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.1, 0.2])
+        data.ctrl[:] = 0
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+
+
+def test_warehouse_twist_timeout(monkeypatch, peer):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <worldbody>
+            <camera name="robot_camera"/>
+            <body name="robot_left_wheel" pos="0 .2 0">
+              <joint name="left"/><geom size=".1"/>
+            </body>
+            <body name="robot_right_wheel" pos="0 -.2 0">
+              <joint name="right"/><geom size=".1"/>
+            </body>
+          </worldbody>
+          <actuator>
+            <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-9 9"/>
+            <velocity name="robot_right_wheel_drive" joint="right" ctrlrange="-9 9"/>
+          </actuator>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    publisher = peer.create_publisher(Twist, "/cmd_vel", 1)
+    twist = Twist()
+    twist.linear.x = 0.4
+    twist.angular.z = 0.4
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+
+        data.ctrl[:] = 1
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+
+        wait_for(peer, lambda: publisher.get_subscription_count() == 1, lambda: None)
+        def step():
+            publisher.publish(twist)
+            sim.publisher.publish(model, data)
+
+        wait_for(peer, lambda: np.allclose(data.ctrl, [4.0, 6.0]), step)
+        deadline = time.monotonic() + 0.1
+        while time.monotonic() < deadline:
+            peer.executor.spin_once(timeout_sec=0.02)
+            sim.publisher.publish(model, data)
+        data.time = 0.49
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([4.0, 6.0])
+        data.time = 0.5
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+        data.ctrl[:] = 2
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+
+
+def test_sensor_frames_from_output_hub(monkeypatch, peer):
+    from sensor_msgs.msg import Imu, LaserScan, PointCloud2
+
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody><body name="lidar" pos="1 2 3">
+            <geom size=".1"/>
+        </body></worldbody></mujoco>
+    """)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    depth = np.array([[1.5, np.inf]], dtype=np.float32)
+    ranges = np.array([2.0, -1.0, 3.0], dtype=np.float32)
+    angles = np.array([0.5, 0.0, -0.5], dtype=np.float32)
+    points = np.array([[2.0, 4.0, 6.0]], dtype=np.float32)
+    vectors = dict(orientation=[1.0, 0.0, 0.0, 0.0], ang_vel=[0.1, 0.2, 0.3],
+                   lin_acc=[0.0, 0.0, 9.81])
+    hub = OutputHub((
+        ("camera", "depth", lambda: depth),
+        ("lidar", "lidar_2d", lambda: dict(ranges=ranges, angles=angles)),
+        ("lidar", "lidar_3d", lambda: points),
+        ("imu", "imu", lambda: vectors),
+    ), lambda: None)
+    config = SimpleNamespace(ros=False)
+    sim = SimpleNamespace(model=model, data=data, config=config)
+    received = {}
+    for msg, name, topic in (
+        (Image, "depth", "/camera/depth/image_raw"),
+        (LaserScan, "scan", "/lidar/scan"),
+        (PointCloud2, "cloud", "/lidar/points"),
+        (Imu, "imu", "/imu/data"),
+    ):
+        peer.create_subscription(msg, topic, lambda frame, *, key=name: received.update({key: frame}), 1)
+
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        sim.publisher.register_output(hub)
+        wait_for(peer, lambda: len(received) == 4, lambda: hub.step(1.25))
+        image, scan, cloud, imu = (received[name] for name in ("depth", "scan", "cloud", "imu"))
+        assert (image.encoding, image.step) == ("32FC1", 8)
+        assert bytes(image.data) == depth.tobytes()
+        assert scan.header.frame_id == "lidar_lidar_frame"
+        assert (scan.angle_min, scan.angle_increment, scan.angle_max) == pytest.approx((-0.5, 0.5, 0.5))
+        assert list(scan.ranges) == [3.0, np.inf, 2.0]
+        assert cloud.header.frame_id == scan.header.frame_id
+        assert np.frombuffer(bytes(cloud.data), dtype=np.float32) == pytest.approx([1.0, 2.0, 3.0])
+        assert imu.header.frame_id == "imu_imu_frame"
+        assert (imu.header.stamp.sec, imu.header.stamp.nanosec) == (1, 250_000_000)
+        assert imu.orientation.w == 1
+        assert imu.linear_acceleration.z == pytest.approx(9.81)
+
+
+def test_close_releases_graph_and_reload_replaces_node(peer):
+    from mujoco_ros_io import setup
+
+    model = mujoco.MjModel.from_xml_string("<mujoco/>")
+    data = mujoco.MjData(model)
+    plugin = setup(model, data, None)
+    native = plugin._bridge
+
+    def ready(count):
+        return (peer.get_node_names().count("mujoco_ros_io") == count
+                and peer.count_publishers("/clock") == count)
+
+    try:
+        wait_for(peer, lambda: ready(1), lambda: None)
+        replacement = mujoco.MjModel.from_xml_string("<mujoco/>")
+        plugin.publish(replacement, mujoco.MjData(replacement))
+        wait_for(peer, lambda: ready(1), lambda: None)
+        plugin.close()
+        plugin.close()
+        wait_for(peer, lambda: ready(0), lambda: None)
+    finally:
+        native.close()
+        plugin.close()
+
+
+@pytest.mark.parametrize(("configured", "effective"), [
+    ({}, ("LOCALHOST", "73")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "", "ROS_DOMAIN_ID": ""}, ("LOCALHOST", "73")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"}, ("LOCALHOST", "73")),
+    ({"MJ_ROS_DISCOVERY_RANGE": "SUBNET", "ROS_DOMAIN_ID": "0"}, ("SUBNET", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET", "MJ_ROS_DISCOVERY_RANGE": ""},
+     ("LOCALHOST", "73")),
+    ({"ROS_DOMAIN_ID": "0"}, ("LOCALHOST", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "OFF", "ROS_DOMAIN_ID": "31"}, ("OFF", "31")),
+])
+def test_ros_environment_defaults_and_explicit_values(configured, effective):
+    from mujoco_ros_io import _configure_ros_environment
+
+    env = dict(configured)
+    assert _configure_ros_environment(env) == effective
+    assert (env["ROS_AUTOMATIC_DISCOVERY_RANGE"], env["ROS_DOMAIN_ID"]) == effective
+
+
+def test_ros_environment_after_jazzy_setup():
+    env = os.environ.copy()
+    for name in ("ROS_AUTOMATIC_DISCOVERY_RANGE", "ROS_DOMAIN_ID", "MJ_ROS_DISCOVERY_RANGE"):
+        env.pop(name, None)
+    subprocess.run(
+        ["bash", "-ec", 'source /opt/ros/jazzy/setup.bash; exec "$@"', "bash",
+         sys.executable, "-c", """
+import os
+from mujoco_ros_io import _configure_ros_environment
+
+assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
+assert _configure_ros_environment(os.environ) == ("LOCALHOST", "73")
+"""], env=env, check=True,
+    )
+
+
+@pytest.mark.parametrize(("orthographic", "expected"), [(False, 90.0), (True, None)])
+def test_camera_fov_with_legacy_projection_flag(orthographic, expected):
+    from mujoco_ros_io import _Plugin
+
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody><camera name="camera" fovy="90"/></worldbody></mujoco>
+    """)
+    plugin = _Plugin.__new__(_Plugin)
+    plugin._model = SimpleNamespace(
+        camera=model.camera, cam_sensorsize=model.cam_sensorsize,
+        cam_orthographic=[orthographic],
+    )
+    assert plugin._camera_fov("camera") == expected

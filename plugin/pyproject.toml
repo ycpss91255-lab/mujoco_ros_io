@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "mujoco_ros_io"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["mujoco>=3,<4", "numpy"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "mujoco_ros_io._native"
+compatibility = "linux"
+features = ["pyo3/extension-module"]

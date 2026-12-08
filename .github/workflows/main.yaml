@@ -16,12 +16,17 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       merge_group_same_repo: ${{ steps.trust.outputs.same_repo }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq python3-yaml
       - name: Verify merge group repository origin
         id: trust
         if: github.event_name == 'merge_group'
@@ -32,10 +37,6 @@ jobs:
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: bash .base/script/ci/merge_group_trust.sh >> "$GITHUB_OUTPUT"
-      - name: Install test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y jq python3-yaml
       - name: Test CI workflow
         run: python3 test/integration/ci_rollup_test.py -v
 

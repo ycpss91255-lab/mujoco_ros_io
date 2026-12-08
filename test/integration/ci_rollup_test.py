@@ -46,6 +46,7 @@ class RollupTest(unittest.TestCase):
             "${{ needs.workflow-test.outputs.merge_group_same_repo }}",
         )
         test_job = self.jobs["workflow-test"]
+        self.assertEqual(test_job["permissions"].get("pull-requests"), "read")
         self.assertEqual(
             test_job["outputs"]["merge_group_same_repo"], "${{ steps.trust.outputs.same_repo }}"
         )

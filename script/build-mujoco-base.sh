@@ -2,11 +2,11 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pinned_image="$(sed -n 's/^ARG MUJOCO_IMAGE=//p' "$root/Dockerfile")"
-if [[ ! "$pinned_image" =~ ^mujoco-stream:[0-9a-f]{40}$ ]]; then
+if [[ ! "$pinned_image" =~ ^localhost/mujoco-stream:[0-9a-f]{40}$ ]]; then
     printf 'Expected a MuJoCo SHA in the default base image tag, got %s\n' "$pinned_image" >&2
     exit 1
 fi
-revision="${pinned_image#mujoco-stream:}"
+revision="${pinned_image#localhost/mujoco-stream:}"
 if [[ "${1:-}" == --revision ]]; then
     printf '%s\n' "$revision"
     exit 0

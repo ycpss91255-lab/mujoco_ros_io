@@ -206,7 +206,7 @@ ARG BASE_IMAGE="ubuntu:24.04"
 # unset value resolves an empty base image and fails the build loudly
 # rather than silently reusing a stale, wrong-version local image.
 ARG TEST_TOOLS_IMAGE
-ARG MUJOCO_IMAGE=mujoco-stream:a3c40736b39ede87af7cc1e58269ef5dce024078
+ARG MUJOCO_IMAGE=localhost/mujoco-stream:a3c40736b39ede87af7cc1e58269ef5dce024078
 
 ############################## sys ##############################
 # hadolint ignore=DL3006

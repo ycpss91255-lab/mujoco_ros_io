@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 pinned_image="$(sed -n 's/^ARG MUJOCO_IMAGE=//p' Dockerfile)"
-if [[ ! "$pinned_image" =~ ^mujoco-stream:[0-9a-f]{40}$ ]]; then
+if [[ ! "$pinned_image" =~ ^localhost/mujoco-stream:[0-9a-f]{40}$ ]]; then
     printf 'Expected a MuJoCo SHA in the default base image tag, got %s\n' "$pinned_image" >&2
     exit 1
 fi
@@ -42,7 +42,7 @@ trap cleanup EXIT
 bash script/build-mujoco-base.sh "$base"
 images+=("$base")
 revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$base")"
-if [[ "mujoco-stream:$revision" != "$pinned_image" ]]; then
+if [[ "localhost/mujoco-stream:$revision" != "$pinned_image" ]]; then
     printf 'Expected MuJoCo base %s, got revision %s\n' "$pinned_image" "$revision" >&2
     exit 1
 fi

@@ -9,7 +9,7 @@ MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
 ```bash
 bash script/build-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
-docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
 sim="$(docker run --rm -d --ipc shareable \
   mujoco-ros-io:local mj-up headless --steps 15000)"
@@ -20,7 +20,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固定します。ビルドスクリプトはその SHA をチェックアウトし、`stream` ターゲットを `mujoco-stream:<sha>` としてビルドします。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
+Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固定します。ビルドスクリプトはその SHA をチェックアウトし、`stream` ターゲットを `localhost/mujoco-stream:<sha>` としてビルドします。タグが存在しない場合、既定のイメージは Docker ビルダーと同じホストで解決されます。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 

@@ -177,7 +177,7 @@ def test_warehouse_twist_timeout(monkeypatch, peer):
             </body>
           </worldbody>
           <actuator>
-            <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-3 3"/>
+            <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-9 9"/>
             <velocity name="robot_right_wheel_drive" joint="right" ctrlrange="-9 9"/>
           </actuator>
         </mujoco>
@@ -200,14 +200,14 @@ def test_warehouse_twist_timeout(monkeypatch, peer):
             publisher.publish(twist)
             sim.publisher.publish(model, data)
 
-        wait_for(peer, lambda: np.allclose(data.ctrl, [3.0, 6.0]), step)
+        wait_for(peer, lambda: np.allclose(data.ctrl, [4.0, 6.0]), step)
         deadline = time.monotonic() + 0.1
         while time.monotonic() < deadline:
             peer.executor.spin_once(timeout_sec=0.02)
             sim.publisher.publish(model, data)
         data.time = 0.49
         sim.publisher.publish(model, data)
-        assert data.ctrl == pytest.approx([3.0, 6.0])
+        assert data.ctrl == pytest.approx([4.0, 6.0])
         data.time = 0.5
         sim.publisher.publish(model, data)
         assert data.ctrl == pytest.approx([0.0, 0.0])

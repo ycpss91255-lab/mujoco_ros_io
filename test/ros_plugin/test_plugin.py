@@ -163,9 +163,9 @@ def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
         assert data.ctrl == pytest.approx([0.0, 0.0])
 
 
-def test_warehouse_twist_timeout(monkeypatch, peer):
-    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
-    model = mujoco.MjModel.from_xml_string("""
+@pytest.fixture
+def warehouse_model():
+    return mujoco.MjModel.from_xml_string("""
         <mujoco>
           <worldbody>
             <camera name="robot_camera"/>
@@ -177,11 +177,16 @@ def test_warehouse_twist_timeout(monkeypatch, peer):
             </body>
           </worldbody>
           <actuator>
-            <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-9 9"/>
-            <velocity name="robot_right_wheel_drive" joint="right" ctrlrange="-9 9"/>
+            <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-7 9"/>
+            <velocity name="robot_right_wheel_drive" joint="right" ctrlrange="-8 10"/>
           </actuator>
         </mujoco>
     """)
+
+
+def test_warehouse_twist_timeout(monkeypatch, peer, warehouse_model):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = warehouse_model
     data = mujoco.MjData(model)
     sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
     publisher = peer.create_publisher(Twist, "/cmd_vel", 1)
@@ -214,6 +219,37 @@ def test_warehouse_twist_timeout(monkeypatch, peer):
         data.ctrl[:] = 2
         sim.publisher.publish(model, data)
         assert data.ctrl == pytest.approx([0.0, 0.0])
+
+
+@pytest.mark.parametrize(
+    ("linear", "angular", "expected"),
+    [
+        pytest.param(0.0, 6.0, [-7.0, 10.0], id="left-low-right-high"),
+        pytest.param(0.0, -6.0, [9.0, -8.0], id="left-high-right-low"),
+        pytest.param(0.4, 0.4, [4.0, 6.0], id="in-range"),
+    ],
+)
+def test_warehouse_twist_clamps_wheel_ctrlrange(
+    monkeypatch, peer, warehouse_model, linear, angular, expected
+):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = warehouse_model
+    data = mujoco.MjData(model)
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    publisher = peer.create_publisher(Twist, "/cmd_vel", 1)
+    twist = Twist()
+    twist.linear.x = linear
+    twist.angular.z = angular
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        wait_for(peer, lambda: publisher.get_subscription_count() == 1, lambda: None)
+
+        def step():
+            publisher.publish(twist)
+            sim.publisher.publish(model, data)
+
+        wait_for(peer, lambda: np.any(data.ctrl != 0), step)
+        assert data.ctrl == pytest.approx(expected)
 
 
 def test_sensor_frames_from_output_hub(monkeypatch, peer):

@@ -9,6 +9,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from mj_devkit.io import attach_io, load_io_plugin
 from mj_devkit.output import OutputHub
+from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import QoSProfile
 from rosgraph_msgs.msg import Clock
@@ -108,6 +109,48 @@ def test_hook_round_trip(monkeypatch, peer):
         assert (calibration.k[0], calibration.k[2], calibration.k[5]) == pytest.approx((1, 1.5, 1))
     assert not hub.subscribers
     sim.publisher.close()
+
+
+def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <worldbody>
+            <body><joint name="a"/><geom size=".1"/></body>
+            <body><joint name="b"/><geom size=".1"/></body>
+          </worldbody>
+          <actuator><position joint="a"/><position joint="b"/></actuator>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    first = peer.create_publisher(JointState, "/joint_command", 1)
+    second = peer.create_publisher(JointState, "/joint_command", 1)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        wait_for(peer, lambda: first.get_subscription_count() == second.get_subscription_count() == 1,
+                 lambda: None)
+        for index, (publisher, name) in enumerate(((first, "a"), (second, "b"))):
+            warmup = JointState(name=[name], position=[0.5])
+
+            def step():
+                publisher.publish(warmup)
+                sim.publisher.publish(model, data)
+
+            wait_for(peer, lambda: data.ctrl[index] == 0.5, step)
+        time.sleep(0.05)
+        sim.publisher.publish(model, data)
+        data.ctrl[:] = 0
+        for publisher, name, value in ((first, "a", 0.1), (second, "b", 0.2)):
+            publisher.publish(JointState(name=[name], position=[value]))
+            assert publisher.wait_for_all_acked(Duration(seconds=2))
+            time.sleep(0.05)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.1, 0.2])
+        data.ctrl[:] = 0
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
 
 
 def test_warehouse_twist_timeout(monkeypatch, peer):
@@ -252,3 +295,18 @@ def test_ros_environment_defaults_and_explicit_values(configured, effective):
     env = dict(configured)
     assert _configure_ros_environment(env) == effective
     assert (env["ROS_AUTOMATIC_DISCOVERY_RANGE"], env["ROS_DOMAIN_ID"]) == effective
+
+
+@pytest.mark.parametrize(("orthographic", "expected"), [(False, 90.0), (True, None)])
+def test_camera_fov_with_legacy_projection_flag(orthographic, expected):
+    from mujoco_ros_io import _Plugin
+
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody><camera name="camera" fovy="90"/></worldbody></mujoco>
+    """)
+    plugin = _Plugin.__new__(_Plugin)
+    plugin._model = SimpleNamespace(
+        camera=model.camera, cam_sensorsize=model.cam_sensorsize,
+        cam_orthographic=[orthographic],
+    )
+    assert plugin._camera_fov("camera") == expected

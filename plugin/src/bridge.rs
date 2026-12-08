@@ -85,8 +85,18 @@ fn joint_controls(
 
 #[derive(Default)]
 struct Pending {
-    joints: Option<JointState>,
+    joints: HashMap<usize, f64>,
     twist: Option<(f64, f64)>,
+}
+
+impl Pending {
+    fn queue_joints(&mut self, command: &JointState, targets: &Targets, warn: impl FnMut(String)) {
+        self.joints.extend(joint_controls(targets, command, warn));
+    }
+
+    fn take_joints(&mut self) -> Vec<(usize, f64)> {
+        self.joints.drain().collect()
+    }
 }
 
 struct Publishers {
@@ -102,7 +112,6 @@ pub struct Bridge {
     pending: Arc<Mutex<Pending>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
-    targets: Targets,
     chassis: bool,
     twist: Option<(f64, f64, f64)>,
     last_time: Option<f64>,
@@ -162,7 +171,7 @@ impl Bridge {
             .create_publisher("/joint_states", qos.clone())
             .map_err(ros_error)?;
         let mut joint_command = node
-            .subscribe::<JointState>("/joint_command", qos.clone())
+            .subscribe::<JointState>("/joint_command", qos.clone().keep_last(32))
             .map_err(ros_error)?;
         let mut cmd_vel = if chassis {
             Some(
@@ -185,7 +194,9 @@ impl Bridge {
                     worker_node.lock().unwrap().spin_once(Duration::ZERO);
                     let mut incoming = worker_pending.lock().unwrap();
                     while let Some(Some(message)) = joint_command.next().now_or_never() {
-                        incoming.joints = Some(message);
+                        incoming.queue_joints(&message, &targets, |message| {
+                            r2r::log_warn!("mujoco_ros_io", "{message}");
+                        });
                     }
                     if let Some(stream) = &mut cmd_vel {
                         while let Some(Some(message)) = stream.next().now_or_never() {
@@ -208,7 +219,6 @@ impl Bridge {
             pending,
             stop,
             worker: Some(worker),
-            targets,
             chassis,
             twist: None,
             last_time: None,
@@ -216,20 +226,18 @@ impl Bridge {
     }
 
     fn commands(&mut self, now: f64, half_track: f64) -> Controls {
-        let pending = std::mem::take(&mut *self.pending.lock().unwrap());
+        let (controls, incoming_twist) = {
+            let mut pending = self.pending.lock().unwrap();
+            (pending.take_joints(), pending.twist.take())
+        };
         let wheels = self.chassis.then(|| {
             wheel_controls(
                 &mut self.twist,
                 &mut self.last_time,
-                pending.twist,
+                incoming_twist,
                 now,
                 half_track,
             )
-        });
-        let controls = pending.joints.map_or_else(Vec::new, |command| {
-            joint_controls(&self.targets, &command, |message| {
-                r2r::log_warn!("mujoco_ros_io", "{message}");
-            })
         });
         (controls, wheels)
     }
@@ -331,6 +339,43 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_joint_commands_accumulate_until_taken() {
+        let targets = Targets::from([("a".into(), vec![(0, 1)]), ("b".into(), vec![(1, 2)])]);
+        let mut pending = Pending::default();
+        pending.queue_joints(
+            &JointState {
+                name: vec!["a".into()],
+                position: vec![0.1],
+                ..Default::default()
+            },
+            &targets,
+            |message| panic!("{message}"),
+        );
+        pending.queue_joints(
+            &JointState {
+                name: vec!["b".into()],
+                velocity: vec![0.2],
+                ..Default::default()
+            },
+            &targets,
+            |message| panic!("{message}"),
+        );
+        pending.queue_joints(
+            &JointState {
+                name: vec!["a".into()],
+                position: vec![0.4],
+                ..Default::default()
+            },
+            &targets,
+            |message| panic!("{message}"),
+        );
+        let mut controls = pending.take_joints();
+        controls.sort_unstable_by_key(|&(actuator, _)| actuator);
+        assert_eq!(controls, vec![(0, 0.4), (1, 0.2)]);
+        assert!(pending.take_joints().is_empty());
+    }
 
     #[test]
     fn wheels_stop_on_startup_timeout_and_rewind() {

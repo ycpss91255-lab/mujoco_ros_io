@@ -2,9 +2,9 @@
 
 [English](../README.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
-MuJoCo 仿真器的 ROS 2 Jazzy I/O 插件。MuJoCo 通过 `MJ_IO_PLUGIN` 加载插件，
-插件从 MuJoCo 的 `OutputHub` 接收传感器数据。ROS 依赖放在插件镜像中，
-仿真器镜像保持不含 ROS。支持范围仅限 ROS 2。
+MuJoCo 仿真器的 ROS 2 Jazzy I/O 插件。插件计划通过 `MJ_IO_PLUGIN` 加载，
+并从 MuJoCo 的 `OutputHub` 接收传感器数据。插件镜像计划包含 ROS 依赖，
+使仿真器镜像保持不含 ROS。支持范围仅限 ROS 2。
 
 ## 当前状态
 
@@ -22,7 +22,7 @@ MuJoCo 仿真器的 ROS 2 Jazzy I/O 插件。MuJoCo 通过 `MJ_IO_PLUGIN` 加载
 | 发布 | 相机图像、深度、LiDAR、IMU | 发布场景中已有的传感器数据 |
 | 订阅 | `/cmd_vel` | 有底盘的场景才接收速度命令 |
 
-## 依赖
+## 计划中的依赖
 
 - 提供 `MJ_IO_PLUGIN` 和 `OutputHub` 的 MuJoCo 仿真器
 - 插件镜像中的 ROS 2 Jazzy

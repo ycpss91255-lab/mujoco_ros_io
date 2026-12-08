@@ -2,10 +2,10 @@
 
 [English](../README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
 
-MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。MuJoCo が
-`MJ_IO_PLUGIN` を通じてプラグインを読み込み、プラグインは MuJoCo の
-`OutputHub` からセンサーデータを受け取ります。ROS の依存関係はプラグインイメージに
-含めるため、シミュレーターイメージには ROS が不要です。対象は ROS 2 のみです。
+MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
+`MJ_IO_PLUGIN` を通じて読み込み、MuJoCo の `OutputHub` からセンサーデータを
+受け取る予定です。ROS の依存関係はプラグインイメージに含め、シミュレーターイメージは
+ROS を含まない構成にする予定です。対象は ROS 2 のみです。
 
 ## 現在の状況
 
@@ -24,7 +24,7 @@ MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。Mu
 | 配信 | カメラ画像、深度、LiDAR、IMU | シーンに含まれるセンサーのデータ |
 | 購読 | `/cmd_vel` | シャーシがあるシーンでの速度指令 |
 
-## 依存関係
+## 予定している依存関係
 
 - `MJ_IO_PLUGIN` と `OutputHub` を備えた MuJoCo シミュレーター
 - プラグインイメージ内の ROS 2 Jazzy

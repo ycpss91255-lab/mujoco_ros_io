@@ -2,10 +2,10 @@
 
 [繁體中文](doc/README.zh-TW.md) · [简体中文](doc/README.zh-CN.md) · [日本語](doc/README.ja.md)
 
-ROS 2 Jazzy I/O plugin for the MuJoCo simulator. MuJoCo loads the plugin
-through `MJ_IO_PLUGIN`, and the plugin receives sensor frames from MuJoCo's
-`OutputHub`. ROS dependencies live in the plugin image so the simulator image
-stays ROS-free. The scope is ROS 2 only.
+ROS 2 Jazzy I/O plugin for the MuJoCo simulator. The planned plugin will load
+through `MJ_IO_PLUGIN` and receive sensor frames from MuJoCo's `OutputHub`.
+The plugin image will include the ROS dependencies so the simulator image can
+stay ROS-free. The scope is ROS 2 only.
 
 ## Current Status
 
@@ -24,7 +24,7 @@ tracks integration verification.
 | Publish | Camera image, depth, LiDAR, IMU | Sensor data for sensors present in the scene |
 | Subscribe | `/cmd_vel` | Velocity commands for scenes with a chassis |
 
-## Dependencies
+## Planned Dependencies
 
 - MuJoCo simulator with `MJ_IO_PLUGIN` and `OutputHub`
 - ROS 2 Jazzy in the plugin image

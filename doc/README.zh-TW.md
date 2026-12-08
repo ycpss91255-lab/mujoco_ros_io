@@ -2,9 +2,9 @@
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。MuJoCo 透過 `MJ_IO_PLUGIN` 載入外掛，
-外掛從 MuJoCo 的 `OutputHub` 接收感測器資料。ROS 相依套件放在外掛映像中，
-模擬器映像維持不含 ROS。支援範圍僅限 ROS 2。
+MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。外掛預計透過 `MJ_IO_PLUGIN` 載入，
+並從 MuJoCo 的 `OutputHub` 接收感測器資料。外掛映像預計納入 ROS 相依套件，
+讓模擬器映像維持不含 ROS。支援範圍僅限 ROS 2。
 
 ## 目前狀態
 
@@ -22,7 +22,7 @@ MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。MuJoCo 透過 `MJ_IO_PLUGIN` 載入
 | 發布 | 相機影像、深度、LiDAR、IMU | 發布場景中已有的感測器資料 |
 | 訂閱 | `/cmd_vel` | 有底盤的場景才接收速度命令 |
 
-## 相依套件
+## 規劃中的相依套件
 
 - 提供 `MJ_IO_PLUGIN` 與 `OutputHub` 的 MuJoCo 模擬器
 - 外掛映像中的 ROS 2 Jazzy

@@ -216,7 +216,7 @@ ARG USER_GID=1000
 ARG USER_UID=1000
 ARG USER_GROUP="user"
 ARG TZ="Asia/Taipei"
-ARG APT_MIRROR_UBUNTU="tw.archive.ubuntu.com"
+ARG APT_MIRROR_UBUNTU="archive.ubuntu.com"
 ARG DEBIAN_FRONTEND=noninteractive
 # Re-declared bare so the RUN below can record it: the pre-FROM ARG is
 # FROM-scope only, and without this line ${BASE_IMAGE} expands to the
@@ -248,7 +248,12 @@ COPY .base/dist/script/docker/build/80-base-retries /etc/apt/apt.conf.d/80-base-
 # tool-pin: unpinned sys-apt-packages -- an apt package names no version
 # here, and the base image it resolves against is itself a moving tag, so
 # there is no bound at all. Recorded so the watch says so every run.
-RUN sed -i "s@archive.ubuntu.com@${APT_MIRROR_UBUNTU}@g" /etc/apt/sources.list || true; \
+RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+        apt_sources=/etc/apt/sources.list.d/ubuntu.sources; \
+    else \
+        apt_sources=/etc/apt/sources.list; \
+    fi && \
+    sed -i "s@archive.ubuntu.com@${APT_MIRROR_UBUNTU}@g" "${apt_sources}" && \
     /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
         tzdata \
         locales \
@@ -417,7 +422,7 @@ ENV HOME="/home/${USER_NAME}"
 RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
     chown "${USER}":"${GROUP}" "${HOME}/.bashrc" && \
     mkdir -p "${HOME}/.bashrc.d" && \
-    cp -n "${CONFIG_DIR}"/shell/bashrc.d/*.sh "${HOME}/.bashrc.d/" 2>/dev/null || true && \
+    cp "${CONFIG_DIR}"/shell/bashrc.d/*.sh "${HOME}/.bashrc.d/" && \
     chown -R "${USER}":"${GROUP}" "${HOME}/.bashrc.d" && \
     "${CONFIG_DIR}"/shell/terminator/setup.sh && \
     "${CONFIG_DIR}"/shell/tmux/setup.sh && \

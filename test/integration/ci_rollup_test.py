@@ -10,9 +10,14 @@ import yaml
 class RollupTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        root = Path(__file__).resolve().parents[2]
-        workflow = root / ".github/workflows/main.yaml"
+        cls.root = Path(__file__).resolve().parents[2]
+        workflow = cls.root / ".github/workflows/main.yaml"
         cls.jobs = yaml.safe_load(workflow.read_text())["jobs"]
+
+    def test_docker_build_does_not_suppress_command_failures(self):
+        dockerfile = (self.root / "Dockerfile").read_text()
+        instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
+        self.assertFalse([line for line in instructions if "|| true" in line])
 
     def test_rollup_needs_every_other_job(self):
         self.assertIn("ci-rollup", self.jobs)

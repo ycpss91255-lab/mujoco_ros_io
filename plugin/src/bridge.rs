@@ -5,7 +5,7 @@ use std::{
         Arc, Mutex, Once,
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use futures::{FutureExt, StreamExt};
@@ -190,12 +190,17 @@ impl Bridge {
         let worker = thread::Builder::new()
             .name("mujoco_ros_io".into())
             .spawn(move || {
+                let mut next_joint_warning = Instant::now();
                 while !worker_stop.load(Ordering::Acquire) && context.is_valid() {
                     worker_node.lock().unwrap().spin_once(Duration::ZERO);
                     let mut incoming = worker_pending.lock().unwrap();
                     while let Some(Some(message)) = joint_command.next().now_or_never() {
                         incoming.queue_joints(&message, &targets, |message| {
-                            r2r::log_warn!("mujoco_ros_io", "{message}");
+                            let now = Instant::now();
+                            if now >= next_joint_warning {
+                                r2r::log_warn!("mujoco_ros_io", "{message}");
+                                next_joint_warning = now + Duration::from_secs(1);
+                            }
                         });
                     }
                     if let Some(stream) = &mut cmd_vel {

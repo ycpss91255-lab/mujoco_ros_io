@@ -44,10 +44,11 @@ def wait_for(peer, predicate, step):
     assert predicate()
 
 
-def test_hook_round_trip(monkeypatch, peer):
+@pytest.mark.parametrize("unsupported_gain", ['gaintype="affine" gainprm="1 1"', 'gainprm="2"'])
+def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
     monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
     assert load_io_plugin().__name__ == "setup"
-    model = mujoco.MjModel.from_xml_string("""
+    model = mujoco.MjModel.from_xml_string(f"""
         <mujoco>
           <worldbody>
             <camera name="camera" fovy="90"/>
@@ -60,7 +61,7 @@ def test_hook_round_trip(monkeypatch, peer):
             <position joint="p" kp="5"/>
             <velocity joint="v" kv="5"/>
             <motor joint="e"/>
-            <general joint="unsupported" gaintype="affine" gainprm="1 1"/>
+            <general joint="unsupported" {unsupported_gain}/>
           </actuator>
         </mujoco>
     """)
@@ -93,7 +94,13 @@ def test_hook_round_trip(monkeypatch, peer):
         topics = ("/clock", "/joint_states", "/camera/color/image_raw", "/camera/color/camera_info")
         wait_for(peer, lambda: command.get_subscription_count() == 1
                  and all(peer.count_publishers(topic) == 1 for topic in topics), lambda: None)
-        wait_for(peer, lambda: np.allclose(data.ctrl, [0.1, 0.2, 0.3, 0.0]), step)
+        started = time.monotonic()
+        for effort in (0.3, 0.4, 0.5):
+            msg.effort = [effort] * 4
+            wait_for(peer, lambda: np.allclose(data.ctrl, [0.1, 0.2, effort, 0.0]), step)
+        warning = "ignoring command to joint unsupported: unsupported actuator"
+        warnings = capfd.readouterr().err.count(warning)
+        assert 1 <= warnings <= 1 + int(time.monotonic() - started)
         wait_for(peer, lambda: clocks and joints and images and calibrations,
                  lambda: hub.step(data.time))
 

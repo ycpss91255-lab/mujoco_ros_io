@@ -12,7 +12,8 @@ class RollupTest(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path(__file__).resolve().parents[2]
         workflow = cls.root / ".github/workflows/main.yaml"
-        cls.jobs = yaml.safe_load(workflow.read_text())["jobs"]
+        cls.workflow = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+        cls.jobs = cls.workflow["jobs"]
 
     def test_docker_build_does_not_suppress_command_failures(self):
         dockerfile = (self.root / "Dockerfile").read_text()
@@ -24,6 +25,33 @@ class RollupTest(unittest.TestCase):
         rollup = self.jobs["ci-rollup"]
         self.assertEqual(rollup["if"], "always()")
         self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup"})
+
+    def test_merge_queue_trigger(self):
+        self.assertEqual(
+            self.workflow["on"].get("merge_group"), {"types": ["checks_requested"]}
+        )
+
+    def test_integration_suite_runs_in_ci(self):
+        job = self.jobs.get("workflow-test", {})
+        self.assertIn(
+            "python3 test/integration/ci_rollup_test.py -v",
+            [step.get("run") for step in job.get("steps", [])],
+        )
+
+    def test_merge_queue_build_requires_trust(self):
+        build = self.jobs["call-docker-build"]
+        self.assertEqual(build.get("needs"), "workflow-test")
+        self.assertEqual(
+            build["with"].get("merge_group_same_repo"),
+            "${{ needs.workflow-test.outputs.merge_group_same_repo }}",
+        )
+        test_job = self.jobs["workflow-test"]
+        self.assertEqual(
+            test_job["outputs"]["merge_group_same_repo"], "${{ steps.trust.outputs.same_repo }}"
+        )
+        trust = next(step for step in test_job["steps"] if step.get("id") == "trust")
+        self.assertEqual(trust["if"], "github.event_name == 'merge_group'")
+        self.assertIn(".base/script/ci/merge_group_trust.sh", trust["run"])
 
     def test_rollup_checks_results(self):
         self.assertIn("ci-rollup", self.jobs)
@@ -44,6 +72,7 @@ class RollupTest(unittest.TestCase):
                 needs = {
                     "call-docker-build": {"result": build_result},
                     "call-release": {"result": release_result},
+                    "workflow-test": {"result": "success"},
                 }
                 result = subprocess.run(
                     ["bash", "-c", step["run"]],
@@ -53,13 +82,24 @@ class RollupTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
-        result = subprocess.run(
-            ["bash", "-c", step["run"]],
-            env=dict(os.environ, GITHUB_REF="refs/pull/1/merge", NEEDS="{}"),
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        invalid_needs = [
+            {},
+            {"call-release": {"result": "skipped"}},
+            {
+                "call-docker-build": {"result": "success"},
+                "call-release": {"result": "skipped"},
+                "workflow-test": {"result": "failure"},
+            },
+        ]
+        for needs in invalid_needs:
+            with self.subTest(needs=needs):
+                result = subprocess.run(
+                    ["bash", "-c", step["run"]],
+                    env=dict(os.environ, GITHUB_REF="refs/heads/main", NEEDS=json.dumps(needs)),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

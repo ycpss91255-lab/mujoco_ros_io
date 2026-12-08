@@ -59,20 +59,25 @@ class RollupTest(unittest.TestCase):
         step = self.jobs["ci-rollup"]["steps"][0]
         self.assertEqual(step["env"]["NEEDS"], "${{ toJSON(needs) }}")
         cases = [
-            ("refs/pull/1/merge", "success", "skipped", 0),
-            ("refs/pull/1/merge", "success", "failure", 1),
-            ("refs/pull/1/merge", "failure", "skipped", 1),
-            ("refs/pull/1/merge", "cancelled", "skipped", 1),
-            ("refs/pull/1/merge", "skipped", "skipped", 1),
-            ("refs/tags/v1.0.0", "success", "success", 0),
-            ("refs/tags/v1.0.0", "success", "skipped", 1),
-            ("refs/tags/v1.0.0", "success", "cancelled", 1),
+            ("refs/pull/1/merge", "success", "skipped", "success", 0),
+            ("refs/pull/1/merge", "success", "skipped", "failure", 1),
+            ("refs/pull/1/merge", "success", "skipped", "cancelled", 1),
+            ("refs/pull/1/merge", "success", "skipped", "skipped", 1),
+            ("refs/pull/1/merge", "success", "failure", "success", 1),
+            ("refs/pull/1/merge", "failure", "skipped", "success", 1),
+            ("refs/pull/1/merge", "cancelled", "skipped", "success", 1),
+            ("refs/pull/1/merge", "skipped", "skipped", "success", 1),
+            ("refs/tags/v1.0.0", "success", "success", "success", 0),
+            ("refs/tags/v1.0.0", "success", "skipped", "success", 1),
+            ("refs/tags/v1.0.0", "success", "cancelled", "success", 1),
         ]
-        for ref, build_result, release_result, expected in cases:
-            with self.subTest(ref=ref, build=build_result, release=release_result):
+        for ref, build_result, release_result, plugin_result, expected in cases:
+            with self.subTest(ref=ref, build=build_result, release=release_result,
+                              plugin=plugin_result):
                 needs = {
                     "call-docker-build": {"result": build_result},
                     "call-release": {"result": release_result},
+                    "plugin-test": {"result": plugin_result},
                     "workflow-test": {"result": "success"},
                 }
                 result = subprocess.run(
@@ -89,6 +94,12 @@ class RollupTest(unittest.TestCase):
             {
                 "call-docker-build": {"result": "success"},
                 "call-release": {"result": "skipped"},
+                "workflow-test": {"result": "success"},
+            },
+            {
+                "call-docker-build": {"result": "success"},
+                "call-release": {"result": "skipped"},
+                "plugin-test": {"result": "success"},
                 "workflow-test": {"result": "failure"},
             },
         ]

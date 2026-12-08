@@ -1,6 +1,16 @@
 # Dockerfile.example - Template for new Docker container repos
 #
 # Copy this file to your repo root as "Dockerfile" and customize.
+# The test-tools image (ShellCheck, Hadolint, Bats) is consumed via the
+# TEST_TOOLS_IMAGE build arg, always passed explicitly (no bare-tag
+# default). The local `just docker build` flow builds Dockerfile.test-tools into
+# the host Docker daemon and passes a version-scoped
+# `test-tools:<base-version>` (mirroring the CI tag minus the registry
+# prefix, so two base versions never collide on one host). CI passes
+# `ghcr.io/ycpss91255-lab/test-tools:vX.Y.Z` so buildx can pull the
+# arch-correct pre-built image without the cross-step image-store
+# isolation that broke the old test-tools:local CI pattern.
+#
 # Stages:
 #   sys           - User/group, locale, timezone
 #   devel-base    - Development tools and packages
@@ -190,8 +200,13 @@
 # so the watch NAMES it on every run rather than letting two builds of one
 # template tag differ in silence; there is no version here to compare.
 ARG BASE_IMAGE="ubuntu:24.04"
-ARG TEST_TOOLS_IMAGE=ghcr.io/ycpss91255-lab/test-tools:v0.43.0-rc9
-ARG MUJOCO_IMAGE=mujoco-stream:pinned
+# No bare-tag default (was `test-tools:local`): build.sh (local) passes a
+# version-scoped `test-tools:<base-version>` and CI passes
+# `ghcr.io/ycpss91255-lab/test-tools:<version>`, both explicitly. An
+# unset value resolves an empty base image and fails the build loudly
+# rather than silently reusing a stale, wrong-version local image.
+ARG TEST_TOOLS_IMAGE
+ARG MUJOCO_IMAGE=mujoco-stream:a3c40736b39ede87af7cc1e58269ef5dce024078
 
 ############################## sys ##############################
 # hadolint ignore=DL3006

@@ -23,10 +23,6 @@ value = "mirror.twds.com.tw"
 key = "TZ"
 value = "Asia/Taipei"
 
-[[build.args]]
-key = "MUJOCO_IMAGE"
-value = "mujoco-stream:pinned"
-
 [deploy]
 gpu_mode = "auto"
 gpu_count = "all"

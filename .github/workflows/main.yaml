@@ -65,7 +65,7 @@ jobs:
         id: mujoco
         run: |
           set -euo pipefail
-          read -r revision < config/mujoco.sha
+          revision="$(bash script/build-mujoco-base.sh --revision)"
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
           printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

@@ -8,16 +8,23 @@ MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
 
 ```bash
 bash script/build-mujoco-base.sh
-docker build --target runtime --label owner=mujoco_ros_io-3 -t mujoco-ros-io:local .
-docker run --rm --label owner=mujoco_ros_io-3 --network host --ipc host \
-  mujoco-ros-io:local mj-up headless --steps 15000
+test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
+docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+  --target runtime -t mujoco-ros-io:local .
+sim="$(docker run --rm -d --ipc shareable \
+  mujoco-ros-io:local mj-up headless --steps 15000)"
+docker run --rm --network "container:$sim" --ipc "container:$sim" \
+  --user 1000:1000 -e HOME=/tmp \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=73 \
+  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+    ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-ビルドスクリプトは `config/mujoco.sha` の MuJoCo リビジョンを取得し、`stream` ターゲットを `mujoco-stream:pinned` としてビルドします。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
+Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固定します。ビルドスクリプトはその SHA をチェックアウトし、`stream` ターゲットを `mujoco-stream:<sha>` としてビルドします。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 
-エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。同じホストの ROS クライアントには `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` と `ROS_DOMAIN_ID=73` を設定します。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
+エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
 
 ## トピック仕様
 

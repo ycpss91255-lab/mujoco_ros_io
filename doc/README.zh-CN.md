@@ -8,16 +8,23 @@ MuJoCo 仿真器的 ROS 2 Jazzy I/O 插件。
 
 ```bash
 bash script/build-mujoco-base.sh
-docker build --target runtime --label owner=mujoco_ros_io-3 -t mujoco-ros-io:local .
-docker run --rm --label owner=mujoco_ros_io-3 --network host --ipc host \
-  mujoco-ros-io:local mj-up headless --steps 15000
+test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
+docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+  --target runtime -t mujoco-ros-io:local .
+sim="$(docker run --rm -d --ipc shareable \
+  mujoco-ros-io:local mj-up headless --steps 15000)"
+docker run --rm --network "container:$sim" --ipc "container:$sim" \
+  --user 1000:1000 -e HOME=/tmp \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=73 \
+  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+    ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-构建脚本检出 `config/mujoco.sha` 指定的 MuJoCo 版本，并将其 `stream` 目标构建为 `mujoco-stream:pinned`。要扩展其他基于 Noble 的 MuJoCo 镜像，请加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 环境采用基础镜像的 `MJ_PYTHON`，未设置时使用 `python3`。若基础镜像使用其他账号，可在构建时设置 `MUJOCO_USER`，默认 UID:GID 为 `1000:1000`。
+Dockerfile 的默认 `MUJOCO_IMAGE` 标签固定了 MuJoCo 版本。构建脚本会检出该 SHA，并将 `stream` 目标构建为 `mujoco-stream:<sha>`。要扩展其他基于 Noble 的 MuJoCo 镜像，请加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 环境采用基础镜像的 `MJ_PYTHON`，未设置时使用 `python3`。若基础镜像使用其他账号，可在构建时设置 `MUJOCO_USER`，默认 UID:GID 为 `1000:1000`。
 
 使用模板时，先运行 `just image base`，再运行 `just docker build -t runtime`。运行 `just image smoke` 可验证两种基础镜像。
 
-入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `73`。同一主机的 ROS 客户端应设置 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 和 `ROS_DOMAIN_ID=73`。若需启用子网发现，启动仿真器时加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，并让客户端在相同域中使用子网发现。
+入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `73`。使用 Fast DDS 时，客户端容器的 UID 必须与仿真器相同。示例采用默认的 `MUJOCO_USER`（`1000:1000`）。如果修改 `MUJOCO_USER` 或通过 `--user` 启动仿真器，请同步调整客户端的 `--user`。若需启用子网发现，启动仿真器时加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，并让客户端在相同域中使用子网发现。
 
 ## 话题接口
 

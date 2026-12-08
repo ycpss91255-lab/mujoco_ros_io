@@ -1,0 +1,7 @@
+set working-directory := '../../..'
+
+run mode image output remote="":
+    bash test/integration/run.sh "{{mode}}" "{{image}}" "{{output}}" "{{remote}}"
+
+remote-isolation:
+    bash test/integration/remote-isolation.sh

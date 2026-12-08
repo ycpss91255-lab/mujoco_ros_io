@@ -5,3 +5,6 @@ run mode image output remote="":
 
 remote-isolation:
     bash test/integration/remote-isolation.sh
+
+video image output mode="full":
+    bash test/integration/video.sh "{{image}}" "{{output}}" "{{mode}}"

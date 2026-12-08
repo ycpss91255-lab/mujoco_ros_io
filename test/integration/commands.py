@@ -1,6 +1,7 @@
 import csv
 import json
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -9,8 +10,6 @@ from sensor_msgs.msg import JointState
 
 
 def drive(node, output):
-    import time
-
     def send(topic, message, count):
         publisher = node.create_publisher(type(message), topic, 1)
         deadline = time.monotonic() + 10
@@ -31,6 +30,26 @@ def drive(node, output):
     twist.linear.x = 0.8
     last = send("/cmd_vel", twist, 150)
     (output / "last_command_ns").write_text(str(last))
+
+
+def video(node, output):
+    publisher = node.create_publisher(Twist, "/cmd_vel", 1)
+    deadline = time.monotonic() + 15
+    while publisher.get_subscription_count() < 1:
+        assert time.monotonic() < deadline, "No subscriber for /cmd_vel"
+        rclpy.spin_once(node, timeout_sec=0.1)
+    deadline = time.monotonic() + 90
+    ready = output / "camera-ready"
+    while not ready.exists():
+        assert time.monotonic() < deadline, "Viewer did not start frame capture"
+        time.sleep(0.05)
+    start = time.monotonic() + 1
+    time.sleep(1)
+    for step in range(87):
+        command = Twist()
+        command.linear.x = 0.8 if step < 43 else -0.8
+        publisher.publish(command)
+        time.sleep(max(0, start + (step + 1) / 10 - time.monotonic()))
 
 
 def verify(output):
@@ -67,11 +86,14 @@ if __name__ == "__main__":
     if mode == "verify":
         verify(Path(path))
     else:
-        assert mode == "drive"
+        assert mode in ("drive", "video")
         rclpy.init(args=[])
         node = rclpy.create_node("mujoco_integration_driver")
         try:
-            drive(node, Path(path))
+            if mode == "video":
+                video(node, Path(path))
+            else:
+                drive(node, Path(path))
         finally:
             node.destroy_node()
             rclpy.shutdown()

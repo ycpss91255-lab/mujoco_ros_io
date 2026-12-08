@@ -1,16 +1,6 @@
 # Dockerfile.example - Template for new Docker container repos
 #
 # Copy this file to your repo root as "Dockerfile" and customize.
-# The test-tools image (ShellCheck, Hadolint, Bats) is consumed via the
-# TEST_TOOLS_IMAGE build arg, always passed explicitly (no bare-tag
-# default). The local `just docker build` flow builds Dockerfile.test-tools into
-# the host Docker daemon and passes a version-scoped
-# `test-tools:<base-version>` (mirroring the CI tag minus the registry
-# prefix, so two base versions never collide on one host). CI passes
-# `ghcr.io/ycpss91255-lab/test-tools:vX.Y.Z` so buildx can pull the
-# arch-correct pre-built image without the cross-step image-store
-# isolation that broke the old test-tools:local CI pattern.
-#
 # Stages:
 #   sys           - User/group, locale, timezone
 #   devel-base    - Development tools and packages
@@ -200,12 +190,8 @@
 # so the watch NAMES it on every run rather than letting two builds of one
 # template tag differ in silence; there is no version here to compare.
 ARG BASE_IMAGE="ubuntu:24.04"
-# No bare-tag default (was `test-tools:local`): build.sh (local) passes a
-# version-scoped `test-tools:<base-version>` and CI passes
-# `ghcr.io/ycpss91255-lab/test-tools:<version>`, both explicitly. An
-# unset value resolves an empty base image and fails the build loudly
-# rather than silently reusing a stale, wrong-version local image.
-ARG TEST_TOOLS_IMAGE
+ARG TEST_TOOLS_IMAGE=ghcr.io/ycpss91255-lab/test-tools:v0.43.0-rc9
+ARG MUJOCO_IMAGE=mujoco-stream:pinned
 
 ############################## sys ##############################
 # hadolint ignore=DL3006
@@ -575,6 +561,8 @@ COPY Dockerfile /lint/Dockerfile
 # pull them in via that directory (BuildKit follows the ../.base/...
 # symlinks since the target sits inside the build context).
 COPY script/*.sh /lint/
+COPY test/docker/*.sh /lint/docker/
+RUN shellcheck -S warning /lint/build-mujoco-base.sh /lint/ros-io-entrypoint.sh /lint/docker/*.sh
 # Helpers sourced by the wrappers. Must sit next to them so
 # build.sh / run.sh / exec.sh / stop.sh / setup.sh can source _lib.sh
 # (which in turn sources i18n.sh); setup.sh also sources _tui_conf.sh.
@@ -923,3 +911,55 @@ RUN bats /smoke_test/
 # #           && \
 # #       sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*
 # RUN bats /smoke_test/
+
+FROM ros:jazzy AS builder
+
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+ENV IDL_PACKAGE_FILTER=geometry_msgs;sensor_msgs;rosgraph_msgs;std_msgs;builtin_interfaces;action_msgs;unique_identifier_msgs;rcl_interfaces
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates clang python3-venv ros-jazzy-rosgraph-msgs \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=rust:1.93.1-slim-bookworm /usr/local/cargo /usr/local/cargo
+COPY --from=rust:1.93.1-slim-bookworm /usr/local/rustup /usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup
+RUN python3 -m venv /opt/wheel-build \
+    && /opt/wheel-build/bin/pip install --no-cache-dir maturin==1.12.6 \
+    && mkdir /artifacts \
+    && cp -L /etc/apt/sources.list.d/ros2.sources /artifacts/ros2.sources
+
+ENV PATH="/usr/local/cargo/bin:/opt/wheel-build/bin:${PATH}"
+WORKDIR /build/plugin
+COPY plugin/ ./
+RUN . /opt/ros/jazzy/setup.bash && maturin build --release --locked --interpreter python --out /artifacts
+
+FROM ${MUJOCO_IMAGE} AS runtime
+
+ARG MUJOCO_USER=1000:1000
+ARG DEBIAN_FRONTEND=noninteractive
+USER 0
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+RUN --mount=type=bind,from=builder,source=/artifacts,target=/artifacts \
+    if [[ ! -e /etc/apt/sources.list.d/ros2.sources && ! -e /etc/apt/sources.list.d/ros2.list ]]; then \
+        install -m 0644 /artifacts/ros2.sources /etc/apt/sources.list.d/ros2.sources; \
+    fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ros-jazzy-geometry-msgs ros-jazzy-rcl ros-jazzy-rcl-action \
+        ros-jazzy-rmw-fastrtps-cpp ros-jazzy-rosgraph-msgs ros-jazzy-sensor-msgs \
+    && rm -rf /var/lib/apt/lists/* \
+    && "${MJ_PYTHON:-python3}" -m pip install --no-cache-dir --no-deps /artifacts/*.whl \
+    && if [[ -f /entrypoint.sh ]]; then mv /entrypoint.sh /mujoco-entrypoint.sh; fi
+
+COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
+COPY --chmod=0755 script/ros-io-entrypoint.sh /entrypoint.sh
+ENV MJ_IO_PLUGIN=mujoco_ros_io:setup
+USER "${MUJOCO_USER}"
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
+CMD ["sleep", "infinity"]
+
+FROM runtime AS runtime-test
+
+COPY test/docker/image.sh /image-test.sh
+RUN /usr/local/lib/base/entrypoint.sh bash /image-test.sh

@@ -54,6 +54,14 @@ class RollupTest(unittest.TestCase):
         self.assertEqual(trust["if"], "github.event_name == 'merge_group'")
         self.assertIn(".base/script/ci/merge_group_trust.sh", trust["run"])
 
+    def test_docker_smoke_is_required(self):
+        self.assertIn("docker-smoke", self.jobs["ci-rollup"]["needs"])
+        job = self.jobs["docker-smoke"]
+        self.assertIn(
+            "bash test/docker/smoke.sh",
+            [step.get("run") for step in job["steps"]],
+        )
+
     def test_rollup_checks_results(self):
         self.assertIn("ci-rollup", self.jobs)
         step = self.jobs["ci-rollup"]["steps"][0]
@@ -77,6 +85,7 @@ class RollupTest(unittest.TestCase):
                 needs = {
                     "call-docker-build": {"result": build_result},
                     "call-release": {"result": release_result},
+                    "docker-smoke": {"result": "success"},
                     "plugin-test": {"result": plugin_result},
                     "workflow-test": {"result": "success"},
                 }
@@ -103,6 +112,12 @@ class RollupTest(unittest.TestCase):
                 "workflow-test": {"result": "failure"},
             },
         ]
+        for smoke_result in ("failure", "cancelled", "skipped"):
+            invalid_needs.append({
+                name: {"result": "skipped" if name == "call-release" else "success"}
+                for name in self.jobs["ci-rollup"]["needs"]
+            })
+            invalid_needs[-1]["docker-smoke"]["result"] = smoke_result
         for needs in invalid_needs:
             with self.subTest(needs=needs):
                 result = subprocess.run(

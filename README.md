@@ -9,7 +9,7 @@ ROS 2 Jazzy I/O plugin for the MuJoCo simulator.
 ```bash
 bash script/build-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
-docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
 sim="$(docker run --rm -d --ipc shareable \
   mujoco-ros-io:local mj-up headless --steps 15000)"
@@ -20,7 +20,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-The Dockerfile pins the MuJoCo revision in the default `MUJOCO_IMAGE` tag. The build script checks out that SHA and builds the `stream` target as `mujoco-stream:<sha>`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
+The Dockerfile pins the MuJoCo revision in the default `MUJOCO_IMAGE` tag. The build script checks out that SHA and builds the `stream` target as `localhost/mujoco-stream:<sha>`. The registry hostname keeps default image resolution on the Docker builder’s host when the tag is missing. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 

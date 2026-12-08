@@ -9,7 +9,7 @@ MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。
 ```bash
 bash script/build-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
-docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
 sim="$(docker run --rm -d --ipc shareable \
   mujoco-ros-io:local mj-up headless --steps 15000)"
@@ -20,7 +20,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 的預設 `MUJOCO_IMAGE` 標籤固定了 MuJoCo 版本。建置指令會取出該 SHA，並將 `stream` 目標建置為 `mujoco-stream:<sha>`。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
+Dockerfile 的預設 `MUJOCO_IMAGE` 標籤固定了 MuJoCo 版本。建置指令會取出該 SHA，並將 `stream` 目標建置為 `localhost/mujoco-stream:<sha>`。缺少該標籤時，Docker 只會在建置器所在主機上解析預設映像。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
 
 使用範本時，先執行 `just image base`，再執行 `just docker build -t runtime`。執行 `just image smoke` 可驗證兩種基底映像。
 

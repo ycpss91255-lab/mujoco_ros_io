@@ -3,35 +3,44 @@
 [English](../README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
 
 MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
-`MJ_IO_PLUGIN` を通じて読み込み、MuJoCo の `OutputHub` からセンサーデータを
-受け取る予定です。ROS の依存関係はプラグインイメージに含め、シミュレーターイメージは
-ROS を含まない構成にする予定です。対象は ROS 2 のみです。
 
-## 現在の状況
+## ビルドと実行
 
-プラグインは開発中です。
-[#2](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/2) で実装、
-[#3](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/3) でイメージのビルド、
-[#4](https://github.com/ycpss91255-lab/mujoco_ros_io/issues/4) で統合検証を追跡しています。
+```bash
+bash script/build-mujoco-base.sh
+test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
+docker build --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
+  --target runtime -t mujoco-ros-io:local .
+sim="$(docker run --rm -d --ipc shareable \
+  mujoco-ros-io:local mj-up headless --steps 15000)"
+docker run --rm --network "container:$sim" --ipc "container:$sim" \
+  --user 1000:1000 -e HOME=/tmp \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=73 \
+  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+    ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
+```
 
-## 予定しているトピック仕様
+Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固定します。ビルドスクリプトはその SHA をチェックアウトし、`stream` ターゲットを `mujoco-stream:<sha>` としてビルドします。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
-| 方向 | トピックまたはデータストリーム | 用途 |
+テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
+
+エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
+
+## トピック仕様
+
+| 方向 | トピック | 用途 |
 | --- | --- | --- |
 | 配信 | `/clock` | シミュレーション時刻 |
 | 配信 | `/joint_states` | 関節状態のフィードバック |
-| 購読 | `/joint_command` | 各関節の駆動モードに応じて指令を解釈 |
-| 配信 | カメラ画像、深度、LiDAR、IMU | シーンに含まれるセンサーのデータ |
-| 購読 | `/cmd_vel` | シャーシがあるシーンでの速度指令 |
+| 購読 | `/joint_command` | 対応する関節の位置・速度・力指令 |
+| 購読 | `/cmd_vel` | 対応するシャーシの速度指令 |
+| 配信 | `/<sensor>/color/image_raw`, `/<sensor>/color/camera_info` | RGB 画像とキャリブレーション情報 |
+| 配信 | `/<sensor>/depth/image_raw`, `/<sensor>/depth/camera_info` | 深度画像とキャリブレーション情報 |
+| 配信 | `/<sensor>/scan` | 2D LiDAR スキャン |
+| 配信 | `/<sensor>/points` | 3D LiDAR 点群 |
+| 配信 | `/<sensor>/data` | IMU データ |
 
-## 予定している依存関係
-
-- `MJ_IO_PLUGIN` と `OutputHub` を備えた MuJoCo シミュレーター
-- プラグインイメージ内の ROS 2 Jazzy
-
-**isaac_ros_io との違い。** トピック仕様は
-[isaac_ros_io](https://github.com/ycpss91255-lab/isaac_ros_io) に準じます。
-同プロジェクトは ROS 2 Humble を使用し、このプラグインは Jazzy を対象とします。
+センサー配信はプラグインに実装済みです。MuJoCo 側で `register_output` による `OutputHub` の登録が必要で、上流での対応を待っています。対応するシャーシのカメラは `/camera_bot/camera` をプレフィックスに使います。
 
 ## 出典
 

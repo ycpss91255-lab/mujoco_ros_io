@@ -61,10 +61,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Read MuJoCo revision
+        id: mujoco
+        run: |
+          set -euo pipefail
+          revision="$(bash script/build-mujoco-base.sh --revision)"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: ycpss91255-lab/mujoco
-          ref: a3c40736b39ede87af7cc1e58269ef5dce024078
+          ref: ${{ steps.mujoco.outputs.revision }}
           path: .mujoco-source
           persist-credentials: false
       - name: Run Rust and Python plugin tests
@@ -76,6 +83,18 @@ jobs:
           python -m pip install maturin patchelf pytest mujoco==3.12.0
           bash test/ros_plugin/run.sh "$GITHUB_WORKSPACE/.mujoco-source"
 
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and verify the MuJoCo ROS layer
+        run: bash test/docker/smoke.sh
+
   call-docker-build:
     needs: workflow-test
     permissions:
@@ -83,6 +102,7 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
       image_name: mujoco_ros_io
+      build_runtime: false
       merge_group_same_repo: ${{ needs.workflow-test.outputs.merge_group_same_repo }}
 
   call-release:
@@ -96,7 +116,7 @@ jobs:
 
   ci-rollup:
     if: always()
-    needs: [workflow-test, plugin-test, call-docker-build, call-release]
+    needs: [workflow-test, plugin-test, docker-smoke, call-docker-build, call-release]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -107,7 +127,7 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           printf '%s\n' "$NEEDS" | jq -e --arg ref "$GITHUB_REF" '
-            keys == ["call-docker-build", "call-release", "plugin-test", "workflow-test"] and
+            keys == ["call-docker-build", "call-release", "docker-smoke", "plugin-test", "workflow-test"] and
             all(to_entries[];
               .value.result == "success" or (
                 .key == "call-release" and

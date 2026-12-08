@@ -16,3 +16,5 @@
 #
 #   local-hello:
 #       @./local.sh
+
+mod image "image/justfile.image"

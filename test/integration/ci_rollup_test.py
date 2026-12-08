@@ -1,0 +1,107 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import unittest
+
+import yaml
+
+
+class RollupTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(__file__).resolve().parents[2]
+        workflow = cls.root / ".github/workflows/main.yaml"
+        cls.workflow = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+        cls.jobs = cls.workflow["jobs"]
+
+    def test_docker_build_does_not_suppress_command_failures(self):
+        dockerfile = (self.root / "Dockerfile").read_text()
+        instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
+        self.assertFalse([line for line in instructions if "|| true" in line])
+
+    def test_rollup_needs_every_other_job(self):
+        self.assertIn("ci-rollup", self.jobs)
+        rollup = self.jobs["ci-rollup"]
+        self.assertEqual(rollup["if"], "always()")
+        self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup"})
+
+    def test_merge_queue_trigger(self):
+        self.assertEqual(
+            self.workflow["on"].get("merge_group"), {"types": ["checks_requested"]}
+        )
+
+    def test_integration_suite_runs_in_ci(self):
+        job = self.jobs.get("workflow-test", {})
+        self.assertIn(
+            "python3 test/integration/ci_rollup_test.py -v",
+            [step.get("run") for step in job.get("steps", [])],
+        )
+
+    def test_merge_queue_build_requires_trust(self):
+        build = self.jobs["call-docker-build"]
+        self.assertEqual(build.get("needs"), "workflow-test")
+        self.assertEqual(
+            build["with"].get("merge_group_same_repo"),
+            "${{ needs.workflow-test.outputs.merge_group_same_repo }}",
+        )
+        test_job = self.jobs["workflow-test"]
+        self.assertEqual(test_job["permissions"].get("pull-requests"), "read")
+        self.assertEqual(
+            test_job["outputs"]["merge_group_same_repo"], "${{ steps.trust.outputs.same_repo }}"
+        )
+        trust = next(step for step in test_job["steps"] if step.get("id") == "trust")
+        self.assertEqual(trust["if"], "github.event_name == 'merge_group'")
+        self.assertIn(".base/script/ci/merge_group_trust.sh", trust["run"])
+
+    def test_rollup_checks_results(self):
+        self.assertIn("ci-rollup", self.jobs)
+        step = self.jobs["ci-rollup"]["steps"][0]
+        self.assertEqual(step["env"]["NEEDS"], "${{ toJSON(needs) }}")
+        cases = [
+            ("refs/pull/1/merge", "success", "skipped", 0),
+            ("refs/pull/1/merge", "success", "failure", 1),
+            ("refs/pull/1/merge", "failure", "skipped", 1),
+            ("refs/pull/1/merge", "cancelled", "skipped", 1),
+            ("refs/pull/1/merge", "skipped", "skipped", 1),
+            ("refs/tags/v1.0.0", "success", "success", 0),
+            ("refs/tags/v1.0.0", "success", "skipped", 1),
+            ("refs/tags/v1.0.0", "success", "cancelled", 1),
+        ]
+        for ref, build_result, release_result, expected in cases:
+            with self.subTest(ref=ref, build=build_result, release=release_result):
+                needs = {
+                    "call-docker-build": {"result": build_result},
+                    "call-release": {"result": release_result},
+                    "workflow-test": {"result": "success"},
+                }
+                result = subprocess.run(
+                    ["bash", "-c", step["run"]],
+                    env=dict(os.environ, GITHUB_REF=ref, NEEDS=json.dumps(needs)),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
+        invalid_needs = [
+            {},
+            {"call-release": {"result": "skipped"}},
+            {
+                "call-docker-build": {"result": "success"},
+                "call-release": {"result": "skipped"},
+                "workflow-test": {"result": "failure"},
+            },
+        ]
+        for needs in invalid_needs:
+            with self.subTest(needs=needs):
+                result = subprocess.run(
+                    ["bash", "-c", step["run"]],
+                    env=dict(os.environ, GITHUB_REF="refs/heads/main", NEEDS=json.dumps(needs)),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

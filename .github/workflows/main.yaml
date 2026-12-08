@@ -6,25 +6,77 @@ on:
     tags:
       - 'v*'
   pull_request:
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
-# call-release uses softprops/action-gh-release@v2 which needs
-# contents: write to create a GitHub Release. Reusable workflow
-# permissions intersect with the caller's, and GitHub Actions'
-# default GITHUB_TOKEN is read-only, so this grant must live here
-# (release-worker.yaml declaring it upstream is not enough).
-permissions:
-  contents: write
-
 jobs:
+  workflow-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      merge_group_same_repo: ${{ steps.trust.outputs.same_repo }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq python3-yaml
+      - name: Verify merge group repository origin
+        id: trust
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: bash .base/script/ci/merge_group_trust.sh >> "$GITHUB_OUTPUT"
+      - name: Test CI workflow
+        run: python3 test/integration/ci_rollup_test.py -v
+
   call-docker-build:
+    needs: workflow-test
+    permissions:
+      contents: read
     uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
-      image_name: template-v0.41
+      image_name: mujoco_ros_io
+      merge_group_same_repo: ${{ needs.workflow-test.outputs.merge_group_same_repo }}
 
   call-release:
     needs: call-docker-build
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
     with:
-      archive_name_prefix: template-v0.41
+      archive_name_prefix: mujoco_ros_io
+
+  ci-rollup:
+    if: always()
+    needs: [workflow-test, call-docker-build, call-release]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all applicable jobs to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          printf '%s\n' "$NEEDS" | jq -e --arg ref "$GITHUB_REF" '
+            keys == ["call-docker-build", "call-release", "workflow-test"] and
+            all(to_entries[];
+              .value.result == "success" or (
+                .key == "call-release" and
+                .value.result == "skipped" and
+                ($ref | startswith("refs/tags/") | not)
+              )
+            )
+          '

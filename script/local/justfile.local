@@ -18,3 +18,5 @@
 #       @./local.sh
 
 mod image "image/justfile.image"
+
+mod integration "integration/justfile.integration"

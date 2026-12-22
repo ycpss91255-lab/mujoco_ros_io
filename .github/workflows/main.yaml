@@ -47,7 +47,7 @@ jobs:
       contents: read
     container:
       image: ros:jazzy
-      options: --label owner=mujoco_ros_io-2
+      options: --label owner=mujoco_ros_io-15
     defaults:
       run:
         shell: bash
@@ -65,7 +65,7 @@ jobs:
         id: mujoco
         run: |
           set -euo pipefail
-          revision="$(bash script/build-mujoco-base.sh --revision)"
+          revision="$(cat config/mujoco.sha)"
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
           printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -93,6 +93,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and verify the MuJoCo ROS layer
+        env:
+          DOCKER_OWNER: mujoco_ros_io-15
         run: bash test/docker/smoke.sh
 
   call-docker-build:
@@ -172,16 +174,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Build and verify local stream base
+      - name: Verify published MuJoCo base
         id: base
         run: |
           set -euo pipefail
           docker buildx inspect default | grep -Ex 'Driver: +docker'
-          revision="$(bash script/build-mujoco-base.sh --revision)"
-          image="localhost/mujoco-stream:$revision"
-          BUILDX_BUILDER=default bash script/build-mujoco-base.sh
-          actual="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
-          test "$actual" = "$revision"
+          revision="$(cat config/mujoco.sha)"
+          image="$(bash script/verify-mujoco-base.sh)"
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
           tools="$(bash .base/script/ci/testtools_image.sh .base)"
           printf 'revision=%s\ntools=%s\n' "$revision" "$tools" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
@@ -203,11 +203,12 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ github.ref_name }}
-            io.mujoco_ros_io.mujoco.revision=${{ steps.base.outputs.revision }}
+            io.mujoco_ros_io.mujoco.revision=${{ steps.base.outputs.revision }} ${{ steps.base.outputs.image }}
       - name: Record immutable image reference
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.runtime.outputs.digest }}
+          BASE_IMAGE: ${{ steps.base.outputs.image }}
           BASE_SHA: ${{ steps.base.outputs.revision }}
         run: |
           set -euo pipefail
@@ -219,6 +220,6 @@ jobs:
             printf '\n## Runtime image (linux/amd64)\n\n'
             printf "Digest \`%s\`\n\n" "$DIGEST"
             printf "\`%s@%s\`\n\n" "$IMAGE" "$DIGEST"
-            printf "MuJoCo base SHA \`%s\`\n" "$BASE_SHA"
+            printf "MuJoCo base SHA \`%s\` (\`%s\`)\n" "$BASE_SHA" "$BASE_IMAGE"
           } >> "$notes"
           gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"

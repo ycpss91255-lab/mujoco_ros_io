@@ -76,9 +76,10 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
     command = peer.create_publisher(JointState, "/joint_command", qos)
     pixels = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
     hub = OutputHub((("camera", "rgb", lambda: pixels),), lambda: None)
+    sim.output = hub
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
-        sim.publisher.register_output(hub)
+        publisher = sim.publisher
         msg = JointState(
             name=["p", "v", "e", "unsupported"],
             position=[0.1] * 4,
@@ -118,7 +119,9 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
         assert calibration.header.frame_id == image.header.frame_id
         assert (calibration.k[0], calibration.k[2], calibration.k[5]) == pytest.approx((1, 1.5, 1))
     assert not hub.subscribers
-    sim.publisher.close()
+    assert sim.publisher is None
+    assert sim.apply_io_commands is None
+    publisher.close()
 
 
 def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
@@ -286,9 +289,9 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
     ):
         peer.create_subscription(msg, topic, lambda frame, *, key=name: received.update({key: frame}), 1)
 
+    sim.output = hub
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
-        sim.publisher.register_output(hub)
         wait_for(peer, lambda: len(received) == 4, lambda: hub.step(1.25))
         image, scan, cloud, imu = (received[name] for name in ("depth", "scan", "cloud", "imu"))
         assert (image.encoding, image.step) == ("32FC1", 8)

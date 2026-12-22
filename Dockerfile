@@ -206,7 +206,7 @@ ARG BASE_IMAGE="ubuntu:24.04"
 # unset value resolves an empty base image and fails the build loudly
 # rather than silently reusing a stale, wrong-version local image.
 ARG TEST_TOOLS_IMAGE
-ARG MUJOCO_IMAGE=localhost/mujoco-stream:a3c40736b39ede87af7cc1e58269ef5dce024078
+ARG MUJOCO_IMAGE=ghcr.io/ycpss91255-lab/mujoco:v0.1.0-rc1@sha256:da1cf2cb2a5989152dedce7ae7c8228df768fd541eba14f10ab56d8e3a6efa8e
 
 ############################## sys ##############################
 # hadolint ignore=DL3006
@@ -577,7 +577,7 @@ COPY Dockerfile /lint/Dockerfile
 # symlinks since the target sits inside the build context).
 COPY script/*.sh /lint/
 COPY test/docker/*.sh /lint/docker/
-RUN shellcheck -S warning /lint/build-mujoco-base.sh /lint/ros-io-entrypoint.sh /lint/docker/*.sh
+RUN shellcheck -S warning /lint/verify-mujoco-base.sh /lint/ros-io-entrypoint.sh /lint/docker/*.sh
 # Helpers sourced by the wrappers. Must sit next to them so
 # build.sh / run.sh / exec.sh / stop.sh / setup.sh can source _lib.sh
 # (which in turn sources i18n.sh); setup.sh also sources _tui_conf.sh.
@@ -970,6 +970,7 @@ RUN --mount=type=bind,from=builder,source=/artifacts,target=/artifacts \
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 COPY --chmod=0755 script/ros-io-entrypoint.sh /entrypoint.sh
 ENV MJ_IO_PLUGIN=mujoco_ros_io:setup
+ENV ROS_DOMAIN_ID=73
 USER "${MUJOCO_USER}"
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sleep", "infinity"]

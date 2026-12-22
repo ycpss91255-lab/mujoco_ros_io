@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [v0.1.0-rc2]
+
+### Changed
+
+- Pin the published MuJoCo v0.1.0-rc1 image by digest and record both its revision and image reference in release notes and image metadata (#15).
+- Verify all seven warehouse sensor topics through register_output alongside clock and joint states in Docker smoke tests (#15).
+
 ## [v0.1.0-rc1]
 
 ### Added

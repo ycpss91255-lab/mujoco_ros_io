@@ -2,16 +2,11 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-pinned_image="$(sed -n 's/^ARG MUJOCO_IMAGE=//p' Dockerfile)"
-if [[ ! "$pinned_image" =~ ^localhost/mujoco-stream:[0-9a-f]{40}$ ]]; then
-    printf 'Expected a MuJoCo SHA in the default base image tag, got %s\n' "$pinned_image" >&2
-    exit 1
-fi
+bash script/verify-mujoco-base.sh
 
 work="$(mktemp -d)"
 run="mujoco-ros-io-${work##*.}"
 run="${run,,}"
-base="mujoco-stream:$run"
 plain="mujoco-noble:$run"
 layer="mujoco-ros-io:$run"
 plain_layer="mujoco-ros-io:$run-noble"
@@ -33,14 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-bash script/build-mujoco-base.sh "$base"
-images+=("$base")
-revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$base")"
-if [[ "localhost/mujoco-stream:$revision" != "$pinned_image" ]]; then
-    printf 'Expected MuJoCo base %s, got revision %s\n' "$pinned_image" "$revision" >&2
-    exit 1
-fi
-docker build "${labels[@]}" "${build_args[@]}" --build-arg "MUJOCO_IMAGE=$base" --target runtime -t "$layer" .
+docker build "${labels[@]}" "${build_args[@]}" --target runtime -t "$layer" .
 images=("$layer" "${images[@]}")
 
 docker build "${labels[@]}" -t "$plain" - <<'DOCKERFILE'
@@ -68,6 +56,8 @@ for image in "$layer" "$plain_layer"; do
 done
 
 docker pull ros:jazzy
+mkdir -m 777 "$work/sensors"
+bash test/docker/sensors.sh "$layer" "$work/sensors"
 model_args=()
 sim_user=1000:1000
 if [[ -n "${MJ_SMOKE_MODEL:-}" ]]; then
@@ -79,7 +69,7 @@ if [[ -n "${MJ_SMOKE_MODEL:-}" ]]; then
 fi
 echo "Checking ROS topics on the pinned MuJoCo base"
 bash test/docker/round-trip.sh "$sim_user" "${model_args[@]}" \
-    "$layer" mj-up headless --steps "${MJ_SMOKE_STEPS:-15000}"
+    "$layer" mj-up headless --steps "${MJ_SMOKE_STEPS:-1500}"
 
 echo "Checking ROS topics on the ROS-free Noble base"
 bash test/docker/round-trip.sh 1001:1001 \

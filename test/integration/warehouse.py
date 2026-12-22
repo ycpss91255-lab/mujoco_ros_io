@@ -49,9 +49,9 @@ class Warehouse(MjDriver):
     async def main(self):
         mode = os.environ["MJ_INTEGRATION_MODE"]
         rate = self.sim.config.rate
-        config = {"state_hz": rate, "output_hub_hz": rate if mode == "hook" else None}
+        config = {"state_hz": rate, "output_hub_hz": rate if mode in ("hook", "smoke") else None}
         Path("/evidence/config.json").write_text(json.dumps(config) + "\n")
-        if mode == "main":
+        if mode in ("main", "smoke"):
             return await super().main()
         model, data = self.sim.model, self.sim.data
         names = ["robot_left_wheel_drive", "robot_right_wheel_drive",

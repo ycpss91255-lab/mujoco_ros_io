@@ -16,7 +16,7 @@ docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ## ビルドと実行
 
 ```bash
-bash script/build-mujoco-base.sh
+bash script/verify-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固定します。ビルドスクリプトはその SHA をチェックアウトし、`stream` ターゲットを `localhost/mujoco-stream:<sha>` としてビルドします。タグが存在しない場合、既定のイメージは Docker ビルダーと同じホストで解決されます。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
+Dockerfile は公開済みの MuJoCo v0.1.0-rc1 イメージをダイジェストで固定します。検証スクリプトはイメージを取得し、リビジョンラベルを `config/mujoco.sha` と照合します。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 
@@ -49,7 +49,7 @@ Dockerfile の既定の `MUJOCO_IMAGE` タグで MuJoCo のリビジョンを固
 | 配信 | `/<sensor>/points` | 3D LiDAR 点群 |
 | 配信 | `/<sensor>/data` | IMU データ |
 
-センサー配信はプラグインに実装済みです。MuJoCo 側で `register_output` による `OutputHub` の登録が必要で、上流での対応を待っています。対応するシャーシのカメラは `/camera_bot/camera` をプレフィックスに使います。
+MuJoCo v0.1.0-rc1 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
 
 ## 出典
 

@@ -1,0 +1,72 @@
+# MuJoCo ROS 2 NUC 整合驗證
+
+使用 `stream` 基底建置本 repo 的 `runtime`。MuJoCo PR #71 使用
+`12c873a11ed977dadc3631a9b3fed212a50c16f0`。對照組使用 MuJoCo `main`
+的 `a3c40736b39ede87af7cc1e58269ef5dce024078`。在 NUC 的測試目錄將各版本
+checkout 到 `MUJOCO_CHECKOUT`，並分別以 `hook` 及 `main` 作為 `VARIANT` 執行。
+
+```bash
+TEST_TOOLS_IMAGE=ghcr.io/ycpss91255-lab/test-tools:v0.43.0-rc9
+docker build --label owner=mujoco_ros_io-4 --target stream \
+  --label "org.opencontainers.image.revision=$(git -C "$MUJOCO_CHECKOUT" rev-parse HEAD)" \
+  --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
+  -t "mujoco-stream:$VARIANT" "$MUJOCO_CHECKOUT"
+docker build --label owner=mujoco_ros_io-4 --target runtime \
+  --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
+  --build-arg "MUJOCO_IMAGE=mujoco-stream:$VARIANT" -t "mujoco-ros-io:$VARIANT" .
+```
+
+在模擬所在 NUC 執行。跨機探針需要從該 NUC 以非互動 SSH 連到第二台 NUC，且
+第二台需能執行 Docker。在兩台 NUC 之間登入時使用 `ssh -A` 轉送已載入金鑰的
+SSH agent，或在模擬所在 NUC 設定可直接登入第二台的金鑰。若模擬所在 NUC 無法
+解析第二台的 SSH 別名，請使用可解析的目標作為第四個參數，或以
+`MJ_INTEGRATION_SSH_CONFIG` 指定包含別名與 HostName 的 SSH 設定。建議先從
+模擬所在 NUC 執行 `ssh -F "$MJ_INTEGRATION_SSH_CONFIG" -o BatchMode=yes core.cyc-nuc-004 hostname`
+（使用預設 SSH 設定時省略 `-F`）。遠端只需 Bash 與 Docker。單獨執行探針時，
+可在第二台的 checkout 執行 `bash test/integration/remote-isolation.sh`。
+
+```bash
+just integration run hook mujoco-ros-io:hook evidence-hook core.cyc-nuc-004
+just integration run main mujoco-ros-io:main evidence-main
+MJ_INTEGRATION_RATE=60 just integration run hook mujoco-ros-io:hook evidence-hook-60 core.cyc-nuc-004
+just integration plot mujoco-ros-io:hook evidence-hook
+```
+
+出圖容器會安裝指定版本的 Matplotlib。每個 topic 的接收與發佈平均頻率門檻為目標值的 90%，
+預設為 18 Hz，60 Hz 測試的門檻為 54 Hz。目標頻率由模擬的 stream 設定讀取。60 Hz 是額外的容量測試，深度影像可能因主機負載而低於門檻。
+此版本的 stream 每次發佈都呼叫一次 OutputHub，所有已註冊感測器共用此排程。頻率圖
+使用完整一秒內的 DDS source timestamp 計數。延遲是 DDS source timestamp 至同機
+ROS 訂閱回呼的 wall time。模擬時間偏差是訊息 header stamp 減去最近收到的 `/clock`。在 MuJoCo #71，
+同一輪 `publish_io` 先發佈感測器，接著發佈時鐘。若感測器回呼先收到訊息，
+最近的時鐘仍可能來自上一輪，因此偏差可接近一個 stream 週期。
+
+測試在 warehouse 場景的暫存副本中新增 IMU 的 frame quaternion 和三個測試用 actuator。
+控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬容器使用與部署相同的 host network 和 host IPC。
+同機 domain 0/SUBNET 及另一台 NUC 的 domain 73/SUBNET 探針都要成功隔離。
+完成後另起一個 host network 模擬容器，明確設定 `MJ_ROS_DISCOVERY_RANGE=SUBNET`。
+此時同一跨機探針必須偵測到 `/clock`。兩個模擬容器依序執行，紀錄各自保存在證據目錄。
+
+```bash
+just integration video mujoco-ros-io:hook evidence-video
+just integration video mujoco-ros-io:hook evidence-viewer-only viewer-only
+```
+
+預設錄影啟用所有感測器。`viewer-only` 停用 RGB 和深度的離屏渲染，保留 ROS 操控、
+LiDAR 和 IMU，用於量測相機讀取成本對串流的影響。兩種模式都以 320×240 viewport
+及預設 100 Hz WebSocket 更新目標執行。錄影保留原始 WebM，並在該檔案上執行 ffprobe
+和 mpdecimate。每秒統計包含來源 canvas 雜湊、WebM 解碼影格數及 mpdecimate 保留
+影格數。控制日誌用於對齊行駛區間並檢查模擬時間與牆鐘時間比例。ROS 先向前推動托盤，
+接著倒車，避免持續頂住場景邊界。錄影必須涵蓋輪控開始前及結束後，
+至少包含七個完整的受控秒。每個受控秒均需達 55 張相異 canvas 影格、
+55 張 WebM 影格及 55 張 mpdecimate 保留影格。輪控與托盤位移分別檢查。
+`video-metrics.json` 也會列出起步、命令結束及錄影起訖的部分秒。
+
+可透過 `MJ_VIDEO_SIM_RENDER_NODE` 和 `MJ_VIDEO_VIEWER_RENDER_NODE` 將模擬與瀏覽器
+指定到不同 GPU 的 render node。雙 GPU 的 NUC 上可設定
+`MJ_VIDEO_VIEWER_RENDER_NODE=/dev/dri/renderD129`，MuJoCo 使用預設的
+`/dev/dri/renderD128`。錄影容器安裝 Mesa 驅動並啟用 Chromium ANGLE EGL。
+`browser-gpu.json` 保存實際 renderer，軟體渲染會使驗證失敗。
+
+![20 Hz 設定下每秒收到的 DDS 發佈數](nuc-integration-rate.png)
+
+![20 Hz 設定下的訂閱延遲](nuc-integration-latency.png)

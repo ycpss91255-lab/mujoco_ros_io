@@ -16,7 +16,7 @@ docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ## Build and run
 
 ```bash
-bash script/build-mujoco-base.sh
+bash script/verify-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-The Dockerfile pins the MuJoCo revision in the default `MUJOCO_IMAGE` tag. The build script checks out that SHA and builds the `stream` target as `localhost/mujoco-stream:<sha>`. The registry hostname keeps default image resolution on the Docker builder’s host when the tag is missing. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
+The Dockerfile pins the published MuJoCo v0.1.0-rc1 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 
@@ -49,7 +49,7 @@ The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through
 | Publish | `/<sensor>/points` | 3D LiDAR point cloud |
 | Publish | `/<sensor>/data` | IMU data |
 
-Sensor publishers are implemented in the plugin. They require MuJoCo to register its `OutputHub` through `register_output`, which is pending upstream. A supported chassis camera uses `/camera_bot/camera` as its prefix.
+MuJoCo v0.1.0-rc1 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
 
 ## Origin
 

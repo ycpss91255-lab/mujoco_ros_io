@@ -26,6 +26,15 @@ class RollupTest(unittest.TestCase):
         self.assertEqual(rollup["if"], "always()")
         self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup", "publish-image"})
 
+    def test_base_provenance(self):
+        steps = self.jobs["publish-image"]["steps"]
+        runtime = next(step for step in steps if step.get("id") == "runtime")
+        self.assertIn("io.mujoco_ros_io.mujoco.revision=${{ steps.base.outputs.revision }} ${{ steps.base.outputs.image }}",
+                      runtime["with"]["labels"])
+        notes = steps[-1]
+        self.assertEqual(notes["env"]["BASE_IMAGE"], "${{ steps.base.outputs.image }}")
+        self.assertIn('"$BASE_SHA" "$BASE_IMAGE"', notes["run"])
+
     def test_tag_publication(self):
         self.assertIn("verify-tag-on-main", self.jobs.keys())
         verify = self.jobs["verify-tag-on-main"]

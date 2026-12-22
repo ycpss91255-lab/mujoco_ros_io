@@ -1,5 +1,5 @@
 base:
-    cd {{quote(justfile_directory())}} && bash script/build-mujoco-base.sh
+    cd {{quote(justfile_directory())}} && bash script/verify-mujoco-base.sh
 
 smoke:
     cd {{quote(justfile_directory())}} && bash test/docker/smoke.sh

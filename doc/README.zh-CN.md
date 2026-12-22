@@ -16,7 +16,7 @@ docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ## 构建与运行
 
 ```bash
-bash script/build-mujoco-base.sh
+bash script/verify-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 的默认 `MUJOCO_IMAGE` 标签固定了 MuJoCo 版本。构建脚本会检出该 SHA，并将 `stream` 目标构建为 `localhost/mujoco-stream:<sha>`。缺少该标签时，Docker 只会在构建器所在主机上解析默认镜像。要扩展其他基于 Noble 的 MuJoCo 镜像，请加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 环境采用基础镜像的 `MJ_PYTHON`，未设置时使用 `python3`。若基础镜像使用其他账号，可在构建时设置 `MUJOCO_USER`，默认 UID:GID 为 `1000:1000`。
+Dockerfile 按摘要固定已发布的 MuJoCo v0.1.0-rc1 镜像。验证脚本拉取该镜像，并将版本标签与 `config/mujoco.sha` 比对。要扩展其他基于 Noble 的 MuJoCo 镜像，请加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 环境采用基础镜像的 `MJ_PYTHON`，未设置时使用 `python3`。若基础镜像使用其他账号，可在构建时设置 `MUJOCO_USER`，默认 UID:GID 为 `1000:1000`。
 
 使用模板时，先运行 `just image base`，再运行 `just docker build -t runtime`。运行 `just image smoke` 可验证两种基础镜像。
 
@@ -49,7 +49,7 @@ Dockerfile 的默认 `MUJOCO_IMAGE` 标签固定了 MuJoCo 版本。构建脚本
 | 发布 | `/<sensor>/points` | 3D LiDAR 点云 |
 | 发布 | `/<sensor>/data` | IMU 数据 |
 
-插件已实现传感器发布端，需要 MuJoCo 通过 `register_output` 注册 `OutputHub`。这项上游集成仍待完成。受支持的底盘相机使用 `/camera_bot/camera` 作为前缀。
+MuJoCo v0.1.0-rc1 通过 `register_output` 注册 `OutputHub`。仓库场景的冒烟测试检查全部七个传感器话题，包括前缀为 `/camera_bot/camera` 的底盘相机话题。
 
 ## 来源
 

@@ -16,7 +16,7 @@ docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ## 建置與執行
 
 ```bash
-bash script/build-mujoco-base.sh
+bash script/verify-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 的預設 `MUJOCO_IMAGE` 標籤固定了 MuJoCo 版本。建置指令會取出該 SHA，並將 `stream` 目標建置為 `localhost/mujoco-stream:<sha>`。缺少該標籤時，Docker 只會在建置器所在主機上解析預設映像。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
+Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc1 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
 
 使用範本時，先執行 `just image base`，再執行 `just docker build -t runtime`。執行 `just image smoke` 可驗證兩種基底映像。
 
@@ -49,7 +49,7 @@ Dockerfile 的預設 `MUJOCO_IMAGE` 標籤固定了 MuJoCo 版本。建置指令
 | 發布 | `/<sensor>/points` | 3D LiDAR 點雲 |
 | 發布 | `/<sensor>/data` | IMU 資料 |
 
-外掛已實作感測器發布端，需由 MuJoCo 透過 `register_output` 註冊 `OutputHub`。這項上游串接仍待完成。支援的底盤相機使用 `/camera_bot/camera` 作為前綴。
+MuJoCo v0.1.0-rc1 透過 `register_output` 註冊 `OutputHub`。倉庫場景的煙霧測試會檢查全部七個感測器主題，包含以 `/camera_bot/camera` 為前綴的底盤相機主題。
 
 ## 來源
 

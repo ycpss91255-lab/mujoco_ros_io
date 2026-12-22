@@ -4,6 +4,15 @@
 
 ROS 2 Jazzy I/O plugin for the MuJoCo simulator.
 
+## Pull a release image
+
+Linux AMD64 images are available from `v0.1.0-rc1` onward. To pin an exact build, replace `<digest>` with the 64 hexadecimal digits after `sha256:` in the GitHub release notes.
+
+```bash
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc1
+docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
+```
+
 ## Build and run
 
 ```bash

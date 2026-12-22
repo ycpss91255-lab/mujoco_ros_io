@@ -4,6 +4,15 @@
 
 MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。
 
+## 拉取發行映像
+
+自 `v0.1.0-rc1` 起提供 Linux AMD64 映像。若要固定版本，請將 `<digest>` 換成 GitHub 發行說明中 `sha256:` 後的 64 位十六進位數字。
+
+```bash
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc1
+docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
+```
+
 ## 建置與執行
 
 ```bash

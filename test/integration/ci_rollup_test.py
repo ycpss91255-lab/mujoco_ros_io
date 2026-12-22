@@ -20,11 +20,22 @@ class RollupTest(unittest.TestCase):
         instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
         self.assertFalse([line for line in instructions if "|| true" in line])
 
-    def test_rollup_needs_every_other_job(self):
+    def test_rollup_precedes_publication(self):
         self.assertIn("ci-rollup", self.jobs)
         rollup = self.jobs["ci-rollup"]
         self.assertEqual(rollup["if"], "always()")
-        self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup"})
+        self.assertCountEqual(rollup["needs"], self.jobs.keys() - {"ci-rollup", "publish-image"})
+
+    def test_tag_publication(self):
+        self.assertIn("verify-tag-on-main", self.jobs.keys())
+        verify = self.jobs["verify-tag-on-main"]
+        self.assertEqual(verify["if"], "github.ref_type == 'tag'")
+        self.assertIn("verify-tag-on-main", self.jobs["call-release"]["needs"])
+        publish = self.jobs["publish-image"]
+        self.assertCountEqual(publish["needs"], ["ci-rollup", "call-release", "verify-tag-on-main"])
+        self.assertIn("!cancelled() && github.ref_type == 'tag'", publish["if"])
+        for job in publish["needs"]:
+            self.assertIn("needs." + job + ".result", publish["steps"][0]["env"]["RESULTS"])
 
     def test_merge_queue_trigger(self):
         self.assertEqual(
@@ -85,6 +96,7 @@ class RollupTest(unittest.TestCase):
                 needs = {
                     "call-docker-build": {"result": build_result},
                     "call-release": {"result": release_result},
+                    "verify-tag-on-main": {"result": release_result},
                     "docker-smoke": {"result": "success"},
                     "plugin-test": {"result": plugin_result},
                     "workflow-test": {"result": "success"},
@@ -96,6 +108,16 @@ class RollupTest(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
+        for outcome in ("skipped", "failure", "cancelled"):
+            needs = {name: {"result": "success"} for name in self.jobs["ci-rollup"]["needs"]}
+            needs["verify-tag-on-main"] = {"result": outcome}
+            result = subprocess.run(
+                ["bash", "-c", step["run"]],
+                env=dict(os.environ, GITHUB_REF="refs/tags/v1.0.0", NEEDS=json.dumps(needs)),
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
 
         invalid_needs = [
             {},
@@ -114,7 +136,7 @@ class RollupTest(unittest.TestCase):
         ]
         for smoke_result in ("failure", "cancelled", "skipped"):
             invalid_needs.append({
-                name: {"result": "skipped" if name == "call-release" else "success"}
+                name: {"result": "skipped" if name in ("call-release", "verify-tag-on-main") else "success"}
                 for name in self.jobs["ci-rollup"]["needs"]
             })
             invalid_needs[-1]["docker-smoke"]["result"] = smoke_result

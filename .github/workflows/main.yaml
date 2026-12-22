@@ -105,8 +105,23 @@ jobs:
       build_runtime: false
       merge_group_same_repo: ${{ needs.workflow-test.outputs.merge_group_same_repo }}
 
+  verify-tag-on-main:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash script/ci/verify_release.sh
+
   call-release:
-    needs: call-docker-build
+    needs: [call-docker-build, verify-tag-on-main]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
@@ -116,7 +131,7 @@ jobs:
 
   ci-rollup:
     if: always()
-    needs: [workflow-test, plugin-test, docker-smoke, call-docker-build, call-release]
+    needs: [workflow-test, plugin-test, docker-smoke, call-docker-build, call-release, verify-tag-on-main]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -127,12 +142,83 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           printf '%s\n' "$NEEDS" | jq -e --arg ref "$GITHUB_REF" '
-            keys == ["call-docker-build", "call-release", "docker-smoke", "plugin-test", "workflow-test"] and
+            keys == ["call-docker-build", "call-release", "docker-smoke", "plugin-test", "verify-tag-on-main", "workflow-test"] and
             all(to_entries[];
               .value.result == "success" or (
-                .key == "call-release" and
+                (.key == "call-release" or .key == "verify-tag-on-main") and
                 .value.result == "skipped" and
                 ($ref | startswith("refs/tags/") | not)
               )
             )
           '
+
+  publish-image:
+    needs: [ci-rollup, call-release, verify-tag-on-main]
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/ycpss91255-lab/mujoco_ros_io
+    steps:
+      - name: Require successful checks and release
+        env:
+          RESULTS: ${{ needs.ci-rollup.result }} ${{ needs.call-release.result }} ${{ needs.verify-tag-on-main.result }}
+        run: |
+          echo "Rollup, release and tag verification results: $RESULTS"
+          test "$RESULTS" = "success success success"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and verify local stream base
+        id: base
+        run: |
+          set -euo pipefail
+          docker buildx inspect default | grep -Ex 'Driver: +docker'
+          revision="$(bash script/build-mujoco-base.sh --revision)"
+          image="localhost/mujoco-stream:$revision"
+          BUILDX_BUILDER=default bash script/build-mujoco-base.sh
+          actual="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+          test "$actual" = "$revision"
+          tools="$(bash .base/script/ci/testtools_image.sh .base)"
+          printf 'revision=%s\ntools=%s\n' "$revision" "$tools" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
+        id: runtime
+        with:
+          builder: default
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          build-args: TEST_TOOLS_IMAGE=${{ steps.base.outputs.tools }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.ref_name }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            io.mujoco_ros_io.mujoco.revision=${{ steps.base.outputs.revision }}
+      - name: Record immutable image reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.runtime.outputs.digest }}
+          BASE_SHA: ${{ steps.base.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          notes="$RUNNER_TEMP/release.md"
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$notes"
+          sed -i '/^## Runtime image (linux\/amd64)$/,/^MuJoCo base SHA /d' "$notes"
+          {
+            printf '\n## Runtime image (linux/amd64)\n\n'
+            printf "Digest \`%s\`\n\n" "$DIGEST"
+            printf "\`%s@%s\`\n\n" "$IMAGE" "$DIGEST"
+            printf "MuJoCo base SHA \`%s\`\n" "$BASE_SHA"
+          } >> "$notes"
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"

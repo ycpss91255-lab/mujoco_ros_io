@@ -9,7 +9,7 @@ MuJoCo 模擬器的 ROS 2 Jazzy I/O 外掛。
 自 `v0.1.0-rc1` 起提供 Linux AMD64 映像。若要固定版本，請將 `<digest>` 換成 GitHub 發行說明中 `sha256:` 後的 64 位十六進位數字。
 
 ```bash
-docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc1
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc3
 docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ```
 
@@ -29,11 +29,11 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc1 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
+Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc2 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
 
 使用範本時，先執行 `just image base`，再執行 `just docker build -t runtime`。執行 `just image smoke` 可驗證兩種基底映像。
 
-進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
+MuJoCo rc2 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
 
 ## Topic 介面
 
@@ -49,7 +49,7 @@ Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc1 映像。驗證指令�
 | 發布 | `/<sensor>/points` | 3D LiDAR 點雲 |
 | 發布 | `/<sensor>/data` | IMU 資料 |
 
-MuJoCo v0.1.0-rc1 透過 `register_output` 註冊 `OutputHub`。倉庫場景的煙霧測試會檢查全部七個感測器主題，包含以 `/camera_bot/camera` 為前綴的底盤相機主題。
+MuJoCo v0.1.0-rc2 透過 `register_output` 註冊 `OutputHub`。倉庫場景的煙霧測試會檢查全部七個感測器主題，包含以 `/camera_bot/camera` 為前綴的底盤相機主題。
 
 ## 來源
 

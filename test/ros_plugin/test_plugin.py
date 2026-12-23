@@ -66,7 +66,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
         </mujoco>
     """)
     data = mujoco.MjData(model)
-    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
     clocks, joints, images, calibrations = [], [], [], []
     qos = QoSProfile(depth=1)
     peer.create_subscription(Clock, "/clock", clocks.append, qos)
@@ -136,7 +136,7 @@ def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
         </mujoco>
     """)
     data = mujoco.MjData(model)
-    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
     first = peer.create_publisher(JointState, "/joint_command", 1)
     second = peer.create_publisher(JointState, "/joint_command", 1)
     with ExitStack() as cleanup:
@@ -191,7 +191,7 @@ def test_warehouse_twist_timeout(monkeypatch, peer, warehouse_model):
     monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
     model = warehouse_model
     data = mujoco.MjData(model)
-    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
     publisher = peer.create_publisher(Twist, "/cmd_vel", 1)
     twist = Twist()
     twist.linear.x = 0.4
@@ -238,7 +238,7 @@ def test_warehouse_twist_clamps_wheel_ctrlrange(
     monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
     model = warehouse_model
     data = mujoco.MjData(model)
-    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
     publisher = peer.create_publisher(Twist, "/cmd_vel", 1)
     twist = Twist()
     twist.linear.x = linear
@@ -278,7 +278,7 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
         ("lidar", "lidar_3d", lambda: points),
         ("imu", "imu", lambda: vectors),
     ), lambda: None)
-    config = SimpleNamespace(ros=False)
+    config = SimpleNamespace(chassis=None)
     sim = SimpleNamespace(model=model, data=data, config=config)
     received = {}
     for msg, name, topic in (

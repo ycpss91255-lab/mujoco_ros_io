@@ -9,7 +9,7 @@ MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
 `v0.1.0-rc1` 以降は Linux AMD64 イメージを提供します。ビルドを固定するには、`<digest>` を GitHub リリースノートの `sha256:` に続く 64 桁の十六進数に置き換えてください。
 
 ```bash
-docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc1
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc3
 docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ```
 
@@ -29,11 +29,11 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile は公開済みの MuJoCo v0.1.0-rc1 イメージをダイジェストで固定します。検証スクリプトはイメージを取得し、リビジョンラベルを `config/mujoco.sha` と照合します。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
+Dockerfile は公開済みの MuJoCo v0.1.0-rc2 イメージをダイジェストで固定します。検証スクリプトはイメージを取得し、リビジョンラベルを `config/mujoco.sha` と照合します。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 
-エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
+MuJoCo rc2 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
 
 ## トピック仕様
 
@@ -49,7 +49,7 @@ Dockerfile は公開済みの MuJoCo v0.1.0-rc1 イメージをダイジェス�
 | 配信 | `/<sensor>/points` | 3D LiDAR 点群 |
 | 配信 | `/<sensor>/data` | IMU データ |
 
-MuJoCo v0.1.0-rc1 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
+MuJoCo v0.1.0-rc2 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
 
 ## 出典
 

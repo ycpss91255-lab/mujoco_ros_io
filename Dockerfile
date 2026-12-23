@@ -206,7 +206,7 @@ ARG BASE_IMAGE="ubuntu:24.04"
 # unset value resolves an empty base image and fails the build loudly
 # rather than silently reusing a stale, wrong-version local image.
 ARG TEST_TOOLS_IMAGE
-ARG MUJOCO_IMAGE=ghcr.io/ycpss91255-lab/mujoco:v0.1.0-rc1@sha256:da1cf2cb2a5989152dedce7ae7c8228df768fd541eba14f10ab56d8e3a6efa8e
+ARG MUJOCO_IMAGE=ghcr.io/ycpss91255-lab/mujoco:v0.1.0-rc2@sha256:ceb0eb1d04a5e0c07c2b9e7a963ba88fb2b5086d1eceaf5e9d03339d98f7266c
 
 ############################## sys ##############################
 # hadolint ignore=DL3006

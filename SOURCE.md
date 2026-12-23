@@ -1,6 +1,6 @@
 # Source
 
-The planned ROS migration is based on
+The original ROS migration plan was based on
 [ycpss91255-lab/mujoco @ 245e3ec8b49963ca9db0b34155647e7f08d60016](https://github.com/ycpss91255-lab/mujoco/tree/245e3ec8b49963ca9db0b34155647e7f08d60016).
 
 | MuJoCo source | Planned migration |
@@ -19,9 +19,9 @@ with `(model, data, config)`. A hook may return `None`. Every returned publisher
 must provide `close()`, which `attach_io` registers for cleanup. `OutputHub`
 dispatches sensor frames to registered subscribers.
 
-At the pinned revision, when `MJ_IO_PLUGIN` is unset, the deprecated `MJ_ROS`
-path defaults to `mjviz.ros:setup_ros`. MuJoCo needs to retire or redirect this
-fallback and update its smoke-test callers before removing `mjviz/ros.py`.
-Its `OutputHub` also imports `joint_state` from `mjviz.ros`. MuJoCo needs to
-move that reader into a simulator-owned module and update the import before
-removing the ROS module.
+In [MuJoCo v0.1.0-rc2](https://github.com/ycpss91255-lab/mujoco/tree/68c877d062372f05fe046d754aedcdf631ffd7bf),
+`MJ_ROS=1` is an error and an unset `MJ_IO_PLUGIN` disables I/O plugins.
+The layer selects `MJ_IO_PLUGIN=mujoco_ros_io:setup` and its entrypoint
+loads Jazzy. MuJoCo reads joint state from `mj_devkit.joint_state` and
+calls `register_output` with the simulation's `OutputHub` after registering
+the publisher's cleanup callback.

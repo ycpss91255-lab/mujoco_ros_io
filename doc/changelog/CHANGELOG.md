@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [v0.1.0-rc3]
+
+### Changed
+
+- Pin the MuJoCo v0.1.0-rc2 image and plugin test source to revision `68c877d062372f05fe046d754aedcdf631ffd7bf` (#17).
+- Propagate the warehouse driver's preparation result so rc2 starts the simulation and reports configuration errors (#17).
+
 ## [v0.1.0-rc2]
 
 ### Changed

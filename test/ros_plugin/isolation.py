@@ -32,7 +32,7 @@ def simulate(state):
       </mujoco>
     """)
     data = mujoco.MjData(model)
-    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(ros=False))
+    sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
         assert os.environ["ROS_DOMAIN_ID"] == "73"

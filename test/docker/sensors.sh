@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-labels=(--label "owner=${DOCKER_OWNER:-mujoco_ros_io-15}")
+labels=(--label ws=gazebo_ws --label "owner=${DOCKER_OWNER:-mujoco_ros_io-17}")
 common=("${labels[@]}" --user 1000:1000 -e HOME=/tmp
     --mount "type=bind,src=$PWD/test/integration,dst=/probe,readonly"
     --mount "type=bind,src=$2,dst=/evidence")

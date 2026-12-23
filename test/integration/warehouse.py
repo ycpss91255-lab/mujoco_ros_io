@@ -32,7 +32,7 @@ class Warehouse(MjDriver):
         self.MODEL = entry
         if os.environ.get("MJ_INTEGRATION_VIDEO_MODE") == "viewer-only":
             self._attach_capture_output(cleanup)
-        super()._prepare(cleanup)
+        return super()._prepare(cleanup)
 
     def _attach_capture_output(self, cleanup):
         import mjviz

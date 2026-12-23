@@ -9,7 +9,7 @@ ROS 2 Jazzy I/O plugin for the MuJoCo simulator.
 Linux AMD64 images are available from `v0.1.0-rc1` onward. To pin an exact build, replace `<digest>` with the 64 hexadecimal digits after `sha256:` in the GitHub release notes.
 
 ```bash
-docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc1
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc3
 docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ```
 
@@ -29,11 +29,11 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-The Dockerfile pins the published MuJoCo v0.1.0-rc1 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
+The Dockerfile pins the published MuJoCo v0.1.0-rc2 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 
-The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. With Fast DDS, the client container must run with the same UID as the simulator. The example uses the default `MUJOCO_USER` of `1000:1000`. If you change `MUJOCO_USER` or start the simulator with `--user`, set the client’s `--user` to match. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
+MuJoCo rc2 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. With Fast DDS, the client container must run with the same UID as the simulator. The example uses the default `MUJOCO_USER` of `1000:1000`. If you change `MUJOCO_USER` or start the simulator with `--user`, set the client’s `--user` to match. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
 
 ## Topics
 
@@ -49,7 +49,7 @@ The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through
 | Publish | `/<sensor>/points` | 3D LiDAR point cloud |
 | Publish | `/<sensor>/data` | IMU data |
 
-MuJoCo v0.1.0-rc1 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
+MuJoCo v0.1.0-rc2 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
 
 ## Origin
 

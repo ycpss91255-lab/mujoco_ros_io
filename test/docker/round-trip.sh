@@ -5,7 +5,7 @@ sim_user="$1"
 shift
 labels=()
 if [[ -n "${DOCKER_OWNER:-}" ]]; then
-    labels=(--label "owner=$DOCKER_OWNER")
+    labels=(--label ws=gazebo_ws --label "owner=$DOCKER_OWNER")
 fi
 sim="$(docker run -d "${labels[@]}" --ipc shareable --user "$sim_user" -e HOME=/tmp "$@")"
 

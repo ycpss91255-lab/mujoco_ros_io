@@ -12,7 +12,7 @@ layer="mujoco-ros-io:$run"
 plain_layer="mujoco-ros-io:$run-noble"
 labels=()
 if [[ -n "${DOCKER_OWNER:-}" ]]; then
-    labels=(--label "owner=$DOCKER_OWNER")
+    labels=(--label ws=gazebo_ws --label "owner=$DOCKER_OWNER")
 fi
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 build_args=(--build-arg "TEST_TOOLS_IMAGE=$test_tools")

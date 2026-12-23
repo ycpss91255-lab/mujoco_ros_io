@@ -47,7 +47,7 @@ jobs:
       contents: read
     container:
       image: ros:jazzy
-      options: --label owner=mujoco_ros_io-15
+      options: --label ws=gazebo_ws --label owner=mujoco_ros_io-17
     defaults:
       run:
         shell: bash
@@ -94,7 +94,7 @@ jobs:
           persist-credentials: false
       - name: Build and verify the MuJoCo ROS layer
         env:
-          DOCKER_OWNER: mujoco_ros_io-15
+          DOCKER_OWNER: mujoco_ros_io-17
         run: bash test/docker/smoke.sh
 
   call-docker-build:

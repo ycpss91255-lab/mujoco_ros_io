@@ -55,6 +55,10 @@ fn message_bytes(
     }
 }
 
+fn sensor_qos() -> QosProfile {
+    QosProfile::default().reliable().keep_last(10).volatile()
+}
+
 impl Sensor {
     pub fn new(
         node: &mut Node,
@@ -63,7 +67,7 @@ impl Sensor {
         frame: String,
         vertical_fov: Option<f64>,
     ) -> PyResult<Self> {
-        let qos = QosProfile::default().keep_last(1);
+        let qos = sensor_qos();
         let output = match kind {
             "rgb" | "depth" => {
                 let prefix = topic
@@ -344,6 +348,17 @@ fn imu_message(header: Header, data: &Bound<'_, PyAny>) -> PyResult<Imu> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sensor_qos_keeps_ten_reliable_volatile_samples() {
+        use r2r::qos::{DurabilityPolicy, HistoryPolicy, ReliabilityPolicy};
+
+        let qos = sensor_qos();
+        assert_eq!(qos.history, HistoryPolicy::KeepLast);
+        assert_eq!(qos.depth, 10);
+        assert_eq!(qos.reliability, ReliabilityPolicy::Reliable);
+        assert_eq!(qos.durability, DurabilityPolicy::Volatile);
+    }
 
     fn header() -> Header {
         Header {

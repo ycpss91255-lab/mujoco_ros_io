@@ -16,7 +16,7 @@ from mj_devkit.io import attach_io, load_io_plugin
 from mj_devkit.output import OutputHub
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import QoSProfile
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, JointState
 
@@ -284,18 +284,27 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
     config = SimpleNamespace(chassis=None)
     sim = SimpleNamespace(model=model, data=data, config=config)
     received = {}
-    for msg, name, topic in (
+    sensors = (
         (Image, "depth", "/camera/depth/image_raw"),
+        (CameraInfo, "info", "/camera/depth/camera_info"),
         (LaserScan, "scan", "/lidar/scan"),
         (PointCloud2, "cloud", "/lidar/points"),
         (Imu, "imu", "/imu/data"),
-    ):
+    )
+    for msg, name, topic in sensors:
         peer.create_subscription(msg, topic, lambda frame, *, key=name: received.update({key: frame}), 1)
 
     sim.output = hub
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
-        wait_for(peer, lambda: len(received) == 4, lambda: hub.step(1.25))
+        wait_for(peer, lambda: len(received) == len(sensors), lambda: hub.step(1.25))
+        for _, _, topic in sensors:
+            endpoint, = peer.get_publishers_info_by_topic(topic)
+            qos = endpoint.qos_profile
+            assert qos.reliability == ReliabilityPolicy.RELIABLE, topic
+            assert qos.durability == DurabilityPolicy.VOLATILE, topic
+            if qos.history != HistoryPolicy.UNKNOWN:
+                assert (qos.history, qos.depth) == (HistoryPolicy.KEEP_LAST, 10), topic
         image, scan, cloud, imu = (received[name] for name in ("depth", "scan", "cloud", "imu"))
         assert (image.encoding, image.step) == ("32FC1", 8)
         assert bytes(image.data) == depth.tobytes()

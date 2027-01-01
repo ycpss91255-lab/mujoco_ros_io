@@ -43,7 +43,7 @@ smoke 腳本接受三個選用的環境變數。未設定或空值時使用預�
 
 MuJoCo rc2 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
 
-實際探索範圍為 `LOCALHOST` 時，映像檔進入點會限制 Fast DDS 的 UDPv4 只使用 loopback，並保留共享記憶體。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若自行設定 `FASTRTPS_DEFAULT_PROFILES_FILE`，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
+實際探索範圍為 `LOCALHOST` 時，映像檔進入點會限制 Fast DDS 的 UDPv4 只使用 loopback，並保留共享記憶體。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
 
 ## Topic 介面
 

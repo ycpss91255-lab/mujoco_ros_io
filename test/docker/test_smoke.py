@@ -58,7 +58,7 @@ def test_smoke_argv(tmp_path, builder, prefix, labels):
     builds = [args for args in calls if args[0] in ("build", "buildx")]
     runs = [args for args in calls if args[0] == "run"]
     assert len(builds) == 3
-    assert len(runs) == 30
+    assert len(runs) == 32
     command = ["buildx", "build", "--builder", builder, "--load"] if builder else ["build"]
     for args in builds:
         assert args[:len(command)] == command
@@ -69,8 +69,8 @@ def test_smoke_argv(tmp_path, builder, prefix, labels):
     for args in builds + runs:
         assert [args[i + 1] for i, arg in enumerate(args) if arg == "--label"] == labels.split()
     assert "MUJOCO_IMAGE=" + ("smoke-noble" if builder else plain) in builds[2]
-    assert sum(layer in args for args in runs) == 14
-    assert sum(noble in args for args in runs) == 4
+    assert sum(layer in args for args in runs) == 15
+    assert sum(noble in args for args in runs) == 5
     assert calls[-1] == ["image", "rm", noble, plain, layer]
 
 

@@ -43,6 +43,8 @@ for image in "$layer" "$plain_layer"; do
     echo "Checking linked libraries and isolation for $image"
     docker run --rm -i "${docker_labels[@]}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
+    docker run --rm -i "${docker_labels[@]}" -e FASTRTPS_DEFAULT_PROFILES_FILE= \
+        "$image" bash -s < test/docker/image.sh
     docker run --rm -i "${docker_labels[@]}" -e MJ_ROS_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
     docker run --rm -i "${docker_labels[@]}" -e FASTRTPS_DEFAULT_PROFILES_FILE=/custom.xml \

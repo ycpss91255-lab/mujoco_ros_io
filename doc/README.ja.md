@@ -55,11 +55,11 @@ MuJoCo rc3 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定し
 | 配信 | `/joint_states` | 関節状態のフィードバック |
 | 購読 | `/joint_command` | 対応する関節の位置・速度・力指令 |
 | 購読 | `/cmd_vel` | 対応するシャーシの速度指令 |
-| 配信 | `/<sensor>/color/image_raw`, `/<sensor>/color/camera_info` | RGB 画像とキャリブレーション情報 |
-| 配信 | `/<sensor>/depth/image_raw`, `/<sensor>/depth/camera_info` | 深度画像とキャリブレーション情報 |
-| 配信 | `/<sensor>/scan` | 2D LiDAR スキャン |
-| 配信 | `/<sensor>/points` | 3D LiDAR 点群 |
-| 配信 | `/<sensor>/data` | IMU データ |
+| 配信 | `/<camera>_color/image_raw`, `/<camera>_color/camera_info` | RGB 画像とキャリブレーション情報 (`rgb8`) |
+| 配信 | `/<camera>_depth/image_raw`, `/<camera>_depth/camera_info` | 深度画像とキャリブレーション情報 (`32FC1`) |
+| 配信 | `/<body>/scan` | 2D LiDAR スキャン |
+| 配信 | `/<body>/points` | 3D LiDAR 点群 |
+| 配信 | `/<site>/data` | IMU データ |
 
 IMU の姿勢が不明な場合、プラグインは `orientation` の 4 成分をすべて 0 にし、`orientation_covariance[0]` を `-1` に設定します。
 
@@ -67,7 +67,25 @@ IMU の姿勢が不明な場合、プラグインは `orientation` の 4 成分�
 
 遅れを取り戻す際には `/clock` と `/joint_states` が短時間に集中して配信されます。物理更新が 500 Hz の場合、購読側の QoS 履歴の深さが 10 だと各トピックで 20 ms 分しか保持できず、`RELIABLE` でも取りこぼすことがあります。全ステップが必要な場合は、読み取り間隔の最大値に合わせて購読キューを深くしてください。倉庫テストでは深さ 10 で約 10% を取りこぼし、深さ 1024 で全ステップを受信できました。
 
-MuJoCo v0.1.0-rc3 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
+センサーのトピックは `/<namespace>/<sensor>/<suffix>` です。名前空間の既定値は空で、4 つのコアトピックは絶対名のままです。カメラは MJCF 名に `_color` と `_depth` を付けます。LiDAR はボディ名、IMU はサイト名を使います。センサー名は `frame_id` と同じで、`[A-Za-z_][A-Za-z0-9_]*` に一致する必要があります。LiDAR の両出力はフレームを共有します。
+
+シミュレーターに `MJ_ROS_ARGS` を渡します。各例は独立しています。引用符は `shlex.split` で処理し、相対名は最初の `__ns` で解決します。キーごとに最後の `-p` を適用し、次に最初に一致する `-r` を適用します。`__node` または `__name` でプラグインの単一ノードを改名できます。コアトピックも明示的にリマップできます。`/tf` と `/tf_static` をリマップしても配信は始まりません。未使用でもコアの 6 名は予約されます。解決後のトピックが重複すると、両方の発生元を表示して起動を中止します。
+
+カメラと IMU の上書きには絶対名を指定します。下の画像の例では校正情報も `/front/camera_info` に移ります。LiDAR には `.scan` または `.points` が必要で、`topics.robot_chassis` だけでは無効です。標準の倉庫シーンでは IMU サイトに必要な `framequat` がないため、IMU データは配信されません。
+
+```sh
+export MJ_ROS_ARGS='--ros-args -r __ns:=/robot1'
+export MJ_ROS_ARGS='--ros-args -r /robot_chassis/scan:=/laser'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_camera_color:=/front/image'
+export MJ_ROS_ARGS='--ros-args -r __node:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r __name:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r /cmd_vel:=/robot1/cmd_vel -r /clock:=/sim/clock'
+export MJ_ROS_ARGS='--ros-args -r /joint_command:=/robot1/joint_command -r /joint_states:=/robot1/joint_states'
+export MJ_ROS_ARGS='--ros-args -r /tf:=/robot1/tf -r /tf_static:=/robot1/tf_static'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_chassis.scan:=/laser -p topics.robot_chassis.points:=/cloud'
+```
+
+必要なチャンネルを備えた `imu` という IMU があるモデルでは、`MJ_ROS_ARGS='--ros-args -p topics.imu:=/robot1/imu'` を使えます。
 
 ## 出典
 

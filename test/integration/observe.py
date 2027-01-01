@@ -15,10 +15,10 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, JointState, LaserScan, Point
 
 STATE = {"/clock": Clock, "/joint_states": JointState}
 SENSORS = {
-    "/camera_bot/camera/color/image_raw": Image,
-    "/camera_bot/camera/color/camera_info": CameraInfo,
-    "/camera_bot/camera/depth/image_raw": Image,
-    "/camera_bot/camera/depth/camera_info": CameraInfo,
+    "/robot_camera_color/image_raw": Image,
+    "/robot_camera_color/camera_info": CameraInfo,
+    "/robot_camera_depth/image_raw": Image,
+    "/robot_camera_depth/camera_info": CameraInfo,
     "/robot_chassis/scan": LaserScan,
     "/robot_chassis/points": PointCloud2,
     "/robot_imu/data": Imu,

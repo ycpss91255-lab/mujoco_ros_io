@@ -66,19 +66,19 @@ impl Sensor {
         topic: &str,
         frame: String,
         vertical_fov: Option<f64>,
+        info_topic: Option<&str>,
     ) -> PyResult<Self> {
         let qos = sensor_qos();
         let output = match kind {
             "rgb" | "depth" => {
-                let prefix = topic
-                    .strip_suffix("/image_raw")
-                    .ok_or_else(|| PyValueError::new_err("image topic must end in /image_raw"))?;
+                let info_topic = info_topic
+                    .ok_or_else(|| PyValueError::new_err("camera_info topic required"))?;
                 Output::Image {
                     image: node
                         .create_publisher(topic, qos.clone())
                         .map_err(ros_error)?,
                     info: node
-                        .create_publisher(&format!("{prefix}/camera_info"), qos)
+                        .create_publisher(info_topic, qos)
                         .map_err(ros_error)?,
                     depth: kind == "depth",
                     vertical_fov,

@@ -1,29 +1,15 @@
 import logging
 import os
-import re
 
 import mujoco
 
 from ._native import Bridge
 from .core_io import parse_core_config
-
-
-_SENSOR_TOPICS = {
-    "rgb": ("color/image_raw", "color_optical_frame"),
-    "depth": ("depth/image_raw", "depth_optical_frame"),
-    "lidar_2d": ("scan", "lidar_frame"),
-    "lidar_3d": ("points", "lidar_frame"),
-    "imu": ("data", "imu_frame"),
-}
+from .sensor_io import SUFFIXES, parse_ros_args, sensor_specs
 
 
 _SCALAR_JOINTS = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
 _JOINT_TRANSMISSIONS = (int(mujoco.mjtTrn.mjTRN_JOINT), int(mujoco.mjtTrn.mjTRN_JOINTINPARENT))
-
-
-def _sensor_name(name):
-    token = re.sub(r"[^A-Za-z0-9_]", "_", name)
-    return token if token and not token[0].isdigit() else f"sensor_{token}"
 
 
 def _mode(model, index):
@@ -94,6 +80,8 @@ def _chassis(model):
 class _Plugin:
     def __init__(self, model, data, core):
         self._core = core
+        self._sensors = parse_ros_args(os.environ.get("MJ_ROS_ARGS", ""))
+        self._resolved, self._core_topics = self._sensors.resolve_core(core)
         self._hub = None
         self._step_hook_requested = False
         self._bridge = None
@@ -103,10 +91,6 @@ class _Plugin:
     def _configure(self, model, data):
         core = self._core
         wheels, half_track = _chassis(model)
-        if wheels:
-            for key in ("clock_topic", "joint_states_topic", "joint_command_topic"):
-                if getattr(core, key).removeprefix("/") == "cmd_vel":
-                    raise ValueError(f"{key} conflicts with chassis topic /cmd_vel")
         if self._bridge is not None:
             self._bridge.close()
         self._half_track = half_track
@@ -115,13 +99,12 @@ class _Plugin:
                   if model.jnt_type[index] in _SCALAR_JOINTS]
         self._names = [joint.name or f"joint_{joint.id}" for joint in joints]
         self._bridge = Bridge(
-            bool(wheels), _actuators(model, self._names), core.joint_states_topic, core.joint_command_topic,
-            core.queue_size, core.clock_topic if core.publish_clock else None, core.command_depth,
+            bool(wheels), _actuators(model, self._names),
+            self._resolved["joint_states_topic"], self._resolved["joint_command_topic"],
+            core.queue_size, self._resolved["clock_topic"] if core.publish_clock else None,
+            core.command_depth, self._sensors.namespace, self._sensors.node_name, self._resolved["cmd_vel"],
         )
         self._publish_count = 0
-        self._chassis_camera = (
-            wheels[0].name.removesuffix("left_wheel_drive") + "camera" if wheels else None
-        )
         self._model = model
         self._data = data
         self._wheels = tuple((wheel.id, *map(float, wheel.ctrlrange)) for wheel in wheels)
@@ -131,20 +114,9 @@ class _Plugin:
             self._add_sensors(self._hub)
 
     def _add_sensors(self, hub):
-        for name, kind, _ in hub.sources:
-            if kind in _SENSOR_TOPICS:
-                suffix, frame_suffix = _SENSOR_TOPICS[kind]
-                token = _sensor_name(name)
-                topic_prefix = f"/{token}"
-                fov = None
-                if kind in ("rgb", "depth"):
-                    fov = self._camera_fov(name)
-                    if name == self._chassis_camera:
-                        topic_prefix = "/camera_bot/camera"
-                        token = "camera_bot_camera"
-                self._bridge.add_sensor(
-                    name, kind, f"{topic_prefix}/{suffix}", f"{token}_{frame_suffix}", fov
-                )
+        for name, kind, topic, frame, info in sensor_specs(hub.sources, self._sensors, self._core_topics):
+            fov = self._camera_fov(name) if info else None
+            self._bridge.add_sensor(name, kind, topic, frame, fov, info)
 
     def _camera_fov(self, name):
         try:
@@ -171,7 +143,7 @@ class _Plugin:
         if self._hub is not None:
             raise RuntimeError("an OutputHub is already registered")
         self._add_sensors(hub)
-        hub.register(self._publish_frame, kinds=frozenset(_SENSOR_TOPICS))
+        hub.register(self._publish_frame, kinds=frozenset(SUFFIXES))
         self._hub = hub
 
     def _publish_frame(self, frame):

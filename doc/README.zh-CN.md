@@ -55,11 +55,11 @@ MuJoCo rc3 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Ja
 | 发布 | `/joint_states` | 关节状态反馈 |
 | 订阅 | `/joint_command` | 支持的位置、速度或力矩关节命令 |
 | 订阅 | `/cmd_vel` | 受支持底盘的速度命令 |
-| 发布 | `/<sensor>/color/image_raw`, `/<sensor>/color/camera_info` | RGB 图像与标定信息 |
-| 发布 | `/<sensor>/depth/image_raw`, `/<sensor>/depth/camera_info` | 深度图像与标定信息 |
-| 发布 | `/<sensor>/scan` | 2D LiDAR 扫描 |
-| 发布 | `/<sensor>/points` | 3D LiDAR 点云 |
-| 发布 | `/<sensor>/data` | IMU 数据 |
+| 发布 | `/<camera>_color/image_raw`, `/<camera>_color/camera_info` | RGB 图像与标定信息 (`rgb8`) |
+| 发布 | `/<camera>_depth/image_raw`, `/<camera>_depth/camera_info` | 深度图像与标定信息 (`32FC1`) |
+| 发布 | `/<body>/scan` | 2D LiDAR 扫描 |
+| 发布 | `/<body>/points` | 3D LiDAR 点云 |
+| 发布 | `/<site>/data` | IMU 数据 |
 
 IMU 姿态未知时，插件会将 `orientation` 的四个分量都设为 0，并将 `orientation_covariance[0]` 设为 `-1`。
 
@@ -67,7 +67,25 @@ IMU 姿态未知时，插件会将 `orientation` 的四个分量都设为 0，�
 
 补步时，`/clock` 和 `/joint_states` 会在短时间内连续发布。当物理频率为 500 Hz、订阅端 QoS 历史深度为 10 时，每个话题只能保留 20 ms 的消息，即使使用 `RELIABLE` 也可能漏收。若需要每一步的数据，请根据两次读取之间的最长间隔增大订阅队列深度。仓库测试中，深度 10 约漏收 10%，深度 1024 则收到了每一步。
 
-MuJoCo v0.1.0-rc3 通过 `register_output` 注册 `OutputHub`。仓库场景的冒烟测试检查全部七个传感器话题，包括前缀为 `/camera_bot/camera` 的底盘相机话题。
+传感器话题采用 `/<namespace>/<sensor>/<suffix>`。命名空间默认为空，四个核心话题保持绝对名称。相机在 MJCF 名称后分别加上 `_color`、`_depth`。LiDAR 使用刚体名称，IMU 使用站点名称。传感器名称即为 `frame_id`，须符合 `[A-Za-z_][A-Za-z0-9_]*`。两种 LiDAR 输出共用同一坐标系。
+
+将 `MJ_ROS_ARGS` 传给模拟器。以下示例各自独立。插件用 `shlex.split` 处理引号，以第一个 `__ns` 解析相对名称。每个键先应用最后一个 `-p`，再应用第一个匹配的 `-r`。用 `__node` 或 `__name` 重命名唯一的节点。核心话题可以显式重映射。重映射 `/tf` 或 `/tf_static` 不会创建发布端。六个核心名称即使未使用也会保留。最终话题重复时，插件会指出两个来源并停止启动。
+
+相机和 IMU 的覆盖值必须是绝对话题。下例中的图像覆盖也会将标定信息移至 `/front/camera_info`。LiDAR 必须加上 `.scan` 或 `.points`，单写 `topics.robot_chassis` 无效。原始仓库场景的 IMU 站点缺少必要的 `framequat`，因此不发布 IMU 数据。
+
+```sh
+export MJ_ROS_ARGS='--ros-args -r __ns:=/robot1'
+export MJ_ROS_ARGS='--ros-args -r /robot_chassis/scan:=/laser'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_camera_color:=/front/image'
+export MJ_ROS_ARGS='--ros-args -r __node:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r __name:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r /cmd_vel:=/robot1/cmd_vel -r /clock:=/sim/clock'
+export MJ_ROS_ARGS='--ros-args -r /joint_command:=/robot1/joint_command -r /joint_states:=/robot1/joint_states'
+export MJ_ROS_ARGS='--ros-args -r /tf:=/robot1/tf -r /tf_static:=/robot1/tf_static'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_chassis.scan:=/laser -p topics.robot_chassis.points:=/cloud'
+```
+
+若模型有名为 `imu` 且通道齐全的 IMU，可用 `MJ_ROS_ARGS='--ros-args -p topics.imu:=/robot1/imu'`。
 
 ## 来源
 

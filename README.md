@@ -55,11 +55,11 @@ When the effective discovery range is `LOCALHOST`, the entrypoint selects `/etc/
 | Publish | `/joint_states` | Joint feedback |
 | Subscribe | `/joint_command` | Commands for supported joint drive modes (position, velocity or effort) |
 | Subscribe | `/cmd_vel` | Velocity command for a supported chassis |
-| Publish | `/<sensor>/color/image_raw`, `/<sensor>/color/camera_info` | RGB images and calibration |
-| Publish | `/<sensor>/depth/image_raw`, `/<sensor>/depth/camera_info` | Depth images and calibration |
-| Publish | `/<sensor>/scan` | 2D LiDAR scan |
-| Publish | `/<sensor>/points` | 3D LiDAR point cloud |
-| Publish | `/<sensor>/data` | IMU data |
+| Publish | `/<camera>_color/image_raw`, `/<camera>_color/camera_info` | RGB images and calibration (`rgb8`) |
+| Publish | `/<camera>_depth/image_raw`, `/<camera>_depth/camera_info` | Depth images and calibration (`32FC1`) |
+| Publish | `/<body>/scan` | 2D LiDAR scan |
+| Publish | `/<body>/points` | 3D LiDAR point cloud |
+| Publish | `/<site>/data` | IMU data |
 
 When IMU orientation is unknown, the plugin sets all four components of `orientation` to zero and `orientation_covariance[0]` to `-1`.
 
@@ -67,7 +67,25 @@ The plugin requires the MuJoCo v0.1.0-rc3 `publish_step(model, data)` hook. In s
 
 Catch-up steps can publish bursts of `/clock` and `/joint_states`. At 500 Hz, a subscriber with a QoS history depth of 10 buffers only 20 ms per topic and can miss messages even with `RELIABLE`. If you need every step, increase the subscription depth to cover the longest delay between reads. In the warehouse test, depth 10 missed about 10% of messages and depth 1024 received every step.
 
-MuJoCo v0.1.0-rc3 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
+Sensor topics follow `/<namespace>/<sensor>/<suffix>`. The namespace defaults to empty. The four core topics stay absolute. The MJCF camera name gains `_color` and `_depth`. LiDAR uses the body name and IMU uses the site name. Each sensor name is its `frame_id` and must match `[A-Za-z_][A-Za-z0-9_]*`. Both LiDAR outputs share one frame.
+
+Set `MJ_ROS_ARGS` on the simulator. Each example stands alone. The plugin uses `shlex.split` for quoting. The first `__ns` sets the namespace for relative names. The last `-p` per key wins, then the first matching `-r` applies. Use `__node` or `__name` to rename the single node. Core topics accept explicit remaps. Remapping `/tf` or `/tf_static` creates no publishers. All six core names are reserved even when unused. If any final topics collide, startup fails and reports both sources.
+
+Camera and IMU overrides require absolute topics. The image override below also moves calibration to `/front/camera_info`. LiDAR requires the `.scan` or `.points` suffix. A bare `topics.robot_chassis` is invalid. The stock warehouse publishes no IMU data because the IMU site lacks the required `framequat`.
+
+```sh
+export MJ_ROS_ARGS='--ros-args -r __ns:=/robot1'
+export MJ_ROS_ARGS='--ros-args -r /robot_chassis/scan:=/laser'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_camera_color:=/front/image'
+export MJ_ROS_ARGS='--ros-args -r __node:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r __name:=bridge1'
+export MJ_ROS_ARGS='--ros-args -r /cmd_vel:=/robot1/cmd_vel -r /clock:=/sim/clock'
+export MJ_ROS_ARGS='--ros-args -r /joint_command:=/robot1/joint_command -r /joint_states:=/robot1/joint_states'
+export MJ_ROS_ARGS='--ros-args -r /tf:=/robot1/tf -r /tf_static:=/robot1/tf_static'
+export MJ_ROS_ARGS='--ros-args -p topics.robot_chassis.scan:=/laser -p topics.robot_chassis.points:=/cloud'
+```
+
+For a model with a complete IMU named `imu`, use `MJ_ROS_ARGS='--ros-args -p topics.imu:=/robot1/imu'`.
 
 ## Origin
 

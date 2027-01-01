@@ -139,7 +139,7 @@ def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
     """)
     data = mujoco.MjData(model)
     sim = SimpleNamespace(model=model, data=data, config=SimpleNamespace(chassis=None))
-    first = peer.create_publisher(JointState, "/joint_command", 1)
+    first = peer.create_publisher(JointState, "/joint_command", 32)
     second = peer.create_publisher(JointState, "/joint_command", 1)
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
@@ -166,6 +166,13 @@ def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
         data.ctrl[:] = 0
         sim.publisher.publish(model, data)
         assert data.ctrl == pytest.approx([0.0, 0.0])
+
+        first.publish(JointState(name=["a"], position=[0.3]))
+        first.publish(JointState(name=["b"], position=[0.4]))
+        assert first.wait_for_all_acked(Duration(seconds=2))
+        time.sleep(0.05)
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.3, 0.4])
 
 
 @pytest.fixture
@@ -474,3 +481,52 @@ def test_camera_fov_with_legacy_projection_flag(orthographic, expected):
         cam_orthographic=[orthographic],
     )
     assert plugin._camera_fov("camera") == expected
+
+
+@pytest.mark.parametrize("publish_clock", [True, False])
+def test_core_topics(peer, publish_clock):
+    from mujoco_ros_io import setup
+
+    model = discovery_model(True)
+    data = mujoco.MjData(model)
+    options = dict(clock_topic="arm/time", joint_states_topic="/arm/state",
+                   joint_command_topic="arm/cmd", publish_clock=publish_clock,
+                   publish_every_n_steps=2, queue_size=4)
+    states, clocks = [], []
+    state = peer.create_subscription(JointState, "/arm/state", states.append, 4)
+    clock = peer.create_subscription(Clock, "/arm/time", clocks.append, 4)
+    command = peer.create_publisher(JointState, "/arm/cmd", 4)
+    with ExitStack() as cleanup:
+        plugin = setup(model, data, {"core_io": options})
+        cleanup.callback(plugin.close)
+        wait_for(peer, lambda: state.get_publisher_count() or peer.count_publishers("/joint_states"),
+                 lambda: None)
+        assert state.get_publisher_count() == 1
+        wait_for(peer, lambda: command.get_subscription_count() == 1
+                 and clock.get_publisher_count() == int(publish_clock), lambda: None)
+
+        def warmup():
+            plugin.publish(model, data)
+            plugin.publish(model, data)
+
+        wait_for(peer, lambda: states and (not publish_clock or clocks), warmup)
+        assert peer.count_publishers("/clock") == 0
+        for second in range(1, 5):
+            data.time = second
+            plugin.publish(model, data)
+        wait_for(peer, lambda: states[-1].header.stamp.sec == 4
+                 and (not publish_clock or clocks[-1].clock.sec == 4), lambda: None)
+        assert [msg.header.stamp.sec for msg in states if msg.header.stamp.sec] == [2, 4]
+        assert [msg.clock.sec for msg in clocks if msg.clock.sec] == ([2, 4] if publish_clock else [])
+
+
+@pytest.mark.parametrize(("key", "topic"), [
+    ("joint_states_topic", "cmd_vel"),
+    ("joint_command_topic", "/cmd_vel"),
+    ("clock_topic", "/cmd_vel"),
+])
+def test_chassis_topic_collision(warehouse_model, key, topic):
+    from mujoco_ros_io import setup
+
+    with pytest.raises(ValueError, match=key):
+        setup(warehouse_model, mujoco.MjData(warehouse_model), {"core_io": {key: topic}}).close()

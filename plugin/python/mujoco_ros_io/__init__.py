@@ -5,6 +5,7 @@ import re
 import mujoco
 
 from ._native import Bridge
+from .core_io import parse_core_config
 
 
 _SENSOR_TOPICS = {
@@ -91,21 +92,32 @@ def _chassis(model):
 
 
 class _Plugin:
-    def __init__(self, model, data):
+    def __init__(self, model, data, core):
+        self._core = core
         self._hub = None
         self._bridge = None
         self._model = None
         self._configure(model, data)
 
     def _configure(self, model, data):
+        core = self._core
+        wheels, half_track = _chassis(model)
+        if wheels:
+            for key in ("clock_topic", "joint_states_topic", "joint_command_topic"):
+                if getattr(core, key).removeprefix("/") == "cmd_vel":
+                    raise ValueError(f"{key} conflicts with chassis topic /cmd_vel")
         if self._bridge is not None:
             self._bridge.close()
-        wheels, self._half_track = _chassis(model)
+        self._half_track = half_track
         _configure_ros_environment(os.environ)
         joints = [model.joint(index) for index in range(model.njnt)
                   if model.jnt_type[index] in _SCALAR_JOINTS]
         self._names = [joint.name or f"joint_{joint.id}" for joint in joints]
-        self._bridge = Bridge(bool(wheels), _actuators(model, self._names))
+        self._bridge = Bridge(
+            bool(wheels), _actuators(model, self._names), core.joint_states_topic, core.joint_command_topic,
+            core.queue_size, core.clock_topic if core.publish_clock else None, core.command_depth,
+        )
+        self._publish_count = 0
         self._chassis_camera = (
             wheels[0].name.removesuffix("left_wheel_drive") + "camera" if wheels else None
         )
@@ -188,6 +200,9 @@ class _Plugin:
                 data.ctrl[index] = min(high, max(low, value))
         for index, value in controls:
             data.ctrl[index] = value
+        self._publish_count += 1
+        if self._publish_count % self._core.publish_every_n_steps:
+            return
         self._bridge.publish_state(
             data.time, self._names, [float(data.qpos[i]) for i in self._positions],
             [float(data.qvel[i]) for i in self._dofs],
@@ -217,4 +232,4 @@ def _configure_ros_environment(environment):
 
 
 def setup(model, data, config):
-    return _Plugin(model, data)
+    return _Plugin(model, data, parse_core_config(config))

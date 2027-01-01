@@ -1,4 +1,5 @@
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../docker/env.sh"
 
 simulator="${1:?Pass the Jazzy test container started with --network host --ipc shareable}"
 work="${2:?Pass the host directory mounted at /work}"
@@ -30,7 +31,7 @@ cleanup() {
 trap cleanup EXIT
 
 cp "$root/isolation.py" "$state"
-docker run -d --cidfile "$state/peer.cid" --label owner=mujoco_ros_io-2 --name "$name" --network host \
+docker run -d --cidfile "$state/peer.cid" "${docker_labels[@]}" --name "$name" --network host \
     --ipc "container:$simulator" -v "$state:/probe" ros:jazzy sleep 90
 docker exec "$simulator" bash -ec '
     source /opt/ros/jazzy/setup.bash

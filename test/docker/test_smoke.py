@@ -1,0 +1,80 @@
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def smoke(tmp_path, **settings):
+    docker = tmp_path / "docker"
+    docker.write_text("""#!/usr/bin/env python3
+import json
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+with Path(__file__).with_name("calls").open("a") as log:
+    print(json.dumps(args), file=log)
+if args[:2] == ["image", "inspect"]:
+    print(Path("config/mujoco.sha").read_text().strip())
+elif args[:2] == ["run", "-d"]:
+    print("sim")
+elif args == ["wait", "sim"]:
+    print(0)
+""")
+    docker.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
+    env.update({f"MUJOCO_ROS_IO_DOCKER_{key}": value for key, value in settings.items()})
+    result = subprocess.run(["bash", "test/docker/smoke.sh"], cwd=ROOT, env=env,
+                            capture_output=True, text=True)
+    log = tmp_path / "calls"
+    return result, [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@pytest.mark.parametrize("builder", ["", "worker_1"])
+@pytest.mark.parametrize("prefix", ["", "local/team"])
+@pytest.mark.parametrize("labels", ["", "a=1 b=x=y"])
+def test_smoke_argv(tmp_path, builder, prefix, labels):
+    settings = dict(BUILDER=builder, IMAGE_PREFIX=prefix, LABELS=labels)
+    result, calls = smoke(tmp_path, **{k: v for k, v in settings.items() if v})
+    assert result.returncode == 0, result.stderr
+    builds = [args for args in calls if args[0] in ("build", "buildx")]
+    runs = [args for args in calls if args[0] == "run"]
+    assert len(builds) == 3
+    assert len(runs) == 10
+    command = ["buildx", "build", "--builder", builder, "--load"] if builder else ["build"]
+    for args in builds:
+        assert args[:len(command)] == command
+    layer, plain, noble = [args[args.index("-t") + 1] for args in builds]
+    assert layer.startswith((prefix or "mujoco-ros-io") + ":")
+    assert plain.startswith((prefix + "-noble" if prefix else "mujoco-noble") + ":")
+    assert noble == layer + "-noble"
+    for args in builds + runs:
+        assert [args[i + 1] for i, arg in enumerate(args) if arg == "--label"] == labels.split()
+    assert "MUJOCO_IMAGE=" + ("smoke-noble" if builder else plain) in builds[2]
+    assert sum(layer in args for args in runs) == 4
+    assert sum(noble in args for args in runs) == 3
+    assert calls[-1] == ["image", "rm", noble, plain, layer]
+
+
+@pytest.mark.parametrize("key,value", [
+    ("LABELS", "ok=1 missing"), ("LABELS", "=empty"),
+    ("BUILDER", "bad name"), ("IMAGE_PREFIX", "Bad/tag:invalid"),
+])
+def test_invalid_setting(tmp_path, key, value):
+    result, calls = smoke(tmp_path, **{key: value})
+    assert result.returncode != 0
+    assert f"MUJOCO_ROS_IO_DOCKER_{key}" in result.stderr
+    assert not calls
+
+
+def test_no_fixed_issue_owner():
+    files = [*ROOT.glob("test/**/*.sh"), ROOT / ".github/workflows/main.yaml",
+             ROOT / "doc/integration/README.md"]
+    for path in files:
+        assert not re.search(r"owner=mujoco_ros_io-\d+", path.read_text()), path

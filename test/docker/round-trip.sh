@@ -3,11 +3,8 @@ set -euo pipefail
 
 sim_user="$1"
 shift
-labels=()
-if [[ -n "${DOCKER_OWNER:-}" ]]; then
-    labels=(--label ws=gazebo_ws --label "owner=$DOCKER_OWNER")
-fi
-sim="$(docker run -d "${labels[@]}" --ipc shareable --user "$sim_user" -e HOME=/tmp "$@")"
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+sim="$(docker run -d "${docker_labels[@]}" --ipc shareable --user "$sim_user" -e HOME=/tmp "$@")"
 
 cleanup() {
     local result=$?
@@ -17,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker run --rm -i "${labels[@]}" --network "container:$sim" --ipc "container:$sim" \
+docker run --rm -i "${docker_labels[@]}" --network "container:$sim" --ipc "container:$sim" \
     --user "$sim_user" -e HOME=/tmp -e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     ros:jazzy bash -es <<'BASH'
 set -o pipefail

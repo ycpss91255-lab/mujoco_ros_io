@@ -33,6 +33,14 @@ The Dockerfile pins the published MuJoCo v0.1.0-rc2 image by digest. The verific
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 
+The smoke scripts accept three optional environment variables. Unset or empty values use the defaults.
+
+| Variable | Example | Effect |
+| --- | --- | --- |
+| `MUJOCO_ROS_IO_DOCKER_BUILDER` | `worker_1` | Use `docker buildx build --builder NAME --load`. The default is `docker build`. |
+| `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | Use `local/team` for both runtime tags and `local/team-noble` for the temporary base. Defaults are `mujoco-ros-io` and `mujoco-noble`. Supply a lowercase repository path without a tag or digest. |
+| `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | Add one `--label` per space-separated `key=value` pair to each build and run. Keys must be nonempty. No labels are added by default. |
+
 MuJoCo rc2 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. With Fast DDS, the client container must run with the same UID as the simulator. The example uses the default `MUJOCO_USER` of `1000:1000`. If you change `MUJOCO_USER` or start the simulator with `--user`, set the client’s `--user` to match. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
 
 ## Topics

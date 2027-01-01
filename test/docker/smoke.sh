@@ -2,18 +2,16 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+source test/docker/env.sh
 bash script/verify-mujoco-base.sh
 
 work="$(mktemp -d)"
 run="mujoco-ros-io-${work##*.}"
 run="${run,,}"
-plain="mujoco-noble:$run"
-layer="mujoco-ros-io:$run"
-plain_layer="mujoco-ros-io:$run-noble"
-labels=()
-if [[ -n "${DOCKER_OWNER:-}" ]]; then
-    labels=(--label ws=gazebo_ws --label "owner=$DOCKER_OWNER")
-fi
+plain="${docker_prefix:+$docker_prefix-noble}"
+plain="${plain:-mujoco-noble}:$run"
+layer="${docker_prefix:-mujoco-ros-io}:$run"
+plain_layer="$layer-noble"
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 build_args=(--build-arg "TEST_TOOLS_IMAGE=$test_tools")
 images=()
@@ -28,30 +26,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker build "${labels[@]}" "${build_args[@]}" --target runtime -t "$layer" .
+docker_build "${build_args[@]}" --target runtime -t "$layer" .
 images=("$layer" "${images[@]}")
 
-docker build "${labels[@]}" -t "$plain" - <<'DOCKERFILE'
-FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates libgl1 libglfw3 python3-venv \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd -m -u 1001 user \
-    && python3 -m venv /opt/mujoco-venv \
-    && /opt/mujoco-venv/bin/pip install --no-cache-dir mujoco==3.12.0
-ENV MJ_PYTHON=/opt/mujoco-venv/bin/python
-USER user
-DOCKERFILE
+docker_build "${build_args[@]}" --target smoke-noble -t "$plain" .
 images=("$plain" "${images[@]}")
-docker build "${labels[@]}" "${build_args[@]}" --build-arg "MUJOCO_IMAGE=$plain" \
+plain_base="$plain"
+if [[ -n "$docker_builder" ]]; then
+    plain_base=smoke-noble
+fi
+docker_build "${build_args[@]}" --build-arg "MUJOCO_IMAGE=$plain_base" \
     --build-arg MUJOCO_USER=1001:1001 --target runtime -t "$plain_layer" .
 images=("$plain_layer" "${images[@]}")
 
 for image in "$layer" "$plain_layer"; do
     echo "Checking linked libraries and isolation for $image"
-    docker run --rm -i "${labels[@]}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
+    docker run --rm -i "${docker_labels[@]}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
-    docker run --rm -i "${labels[@]}" -e MJ_ROS_DISCOVERY_RANGE=SUBNET \
+    docker run --rm -i "${docker_labels[@]}" -e MJ_ROS_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
 done
 

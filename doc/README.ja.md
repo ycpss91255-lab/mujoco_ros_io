@@ -45,7 +45,7 @@ smoke スクリプトは 3 つの任意の環境変数を受け付けます。�
 
 MuJoCo rc3 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。両コンテナはネットワーク名前空間を共有し、異なる UID と独立した IPC 名前空間を使用できます。クライアントでは ROS の起動前に上の例のように同じ XML をマウントし、環境変数を設定してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
 
-探索範囲が `LOCALHOST` の場合、エントリーポイントは `/etc/mujoco_ros_io/fastdds-localhost.xml` を選択します。組み込みトランスポートを無効にしても、Jazzy の `rmw_fastrtps_cpp` は ROS の `LOCALHOST` 設定で共有メモリを追加します。付属の設定を使う場合は双方で `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT` を指定し、XML で探索とデータ転送をループバックの UDPv4 に限定します。外部ノードは `ROS_STATIC_PEERS` を指定しても購読やコマンド送信ができません。host ネットワークでは同じホストのプロセスがループバックを共有します。`FASTRTPS_DEFAULT_PROFILES_FILE` に空でないパスを指定すると、その設定が優先されます。他のインターフェースを許可すると、`LOCALHOST` でもトピックやコマンドが外部に公開される場合があります。`SUBNET` にはこの制限を適用しません。
+探索範囲が `LOCALHOST` の場合、エントリーポイントは `/etc/mujoco_ros_io/fastdds-localhost.xml` を選択します。組み込みトランスポートを無効にしても、Jazzy の `rmw_fastrtps_cpp` は ROS の `LOCALHOST` 設定で共有メモリを追加します。付属の設定を使う場合は双方で `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT` を指定し、XML で探索とデータ転送をループバックの UDPv4 に限定します。プラグインがこの設定を維持するよう、エントリーポイントは `MJ_ROS_DISCOVERY_RANGE` を解除します。このモードではミドルウェアは `ROS_STATIC_PEERS` を無視します。XML の `maxInitialPeersRange` は Jazzy のローカル探索範囲に合わせて 32 に設定しています。外部ノードは `ROS_STATIC_PEERS` を指定しても購読やコマンド送信ができません。host ネットワークでは同じホストのプロセスがループバックを共有します。`FASTRTPS_DEFAULT_PROFILES_FILE` に空でないパスを指定すると、その設定が優先されます。他のインターフェースを許可すると、`LOCALHOST` でもトピックやコマンドが外部に公開される場合があります。`SUBNET` にはこの制限を適用しません。
 
 ## トピック仕様
 

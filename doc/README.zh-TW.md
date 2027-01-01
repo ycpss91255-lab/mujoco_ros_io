@@ -45,7 +45,7 @@ smoke 腳本接受三個選用的環境變數。未設定或空值時使用預�
 
 MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。兩個容器只須共用網路命名空間，可使用不同 UID 和獨立的 IPC 命名空間。用戶端啟動 ROS 前，請依上例掛載相同的 XML 並設定環境變數。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
 
-實際探索範圍為 `LOCALHOST` 時，進入點會選用 `/etc/mujoco_ros_io/fastdds-localhost.xml`。即使停用內建傳輸，Jazzy 的 `rmw_fastrtps_cpp` 在 ROS 設為 `LOCALHOST` 時仍會加入共享記憶體。因此使用隨附設定檔時，雙方均設定 `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`，由 XML 限制探索和資料傳輸只走 loopback UDPv4。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
+實際探索範圍為 `LOCALHOST` 時，進入點會選用 `/etc/mujoco_ros_io/fastdds-localhost.xml`。即使停用內建傳輸，Jazzy 的 `rmw_fastrtps_cpp` 在 ROS 設為 `LOCALHOST` 時仍會加入共享記憶體。因此使用隨附設定檔時，雙方均設定 `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`，由 XML 限制探索和資料傳輸只走 loopback UDPv4。進入點會清除 `MJ_ROS_DISCOVERY_RANGE`，讓插件保留此設定。此模式下，中介軟體會忽略 `ROS_STATIC_PEERS`，XML 將 `maxInitialPeersRange` 設為 32，與 Jazzy 的本機探索範圍一致。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
 
 ## Topic 介面
 

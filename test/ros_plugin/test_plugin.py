@@ -335,6 +335,37 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
         assert imu.linear_acceleration.z == pytest.approx(9.81)
 
 
+@pytest.mark.parametrize("orientation_fields", [
+    pytest.param({"orientation": None}, id="none"),
+    pytest.param({}, id="missing"),
+])
+def test_imu_without_orientation(monkeypatch, peer, orientation_fields):
+    from mj_devkit import output
+    from sensor_msgs.msg import Imu
+
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    monkeypatch.setitem(output._NORMALIZERS, "imu", lambda reading: reading)
+    model = mujoco.MjModel.from_xml_string("<mujoco/>")
+    hub = OutputHub((
+        ("imu", "imu", lambda: {
+            "lin_acc": [0, 0, 9.81], "ang_vel": [0.1, 0.2, 0.3], **orientation_fields,
+        }),
+    ), lambda: None)
+    sim = SimpleNamespace(model=model, data=mujoco.MjData(model),
+                          config=SimpleNamespace(chassis=None), output=hub)
+    received = []
+    peer.create_subscription(Imu, "/imu/data", received.append, 1)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        wait_for(peer, lambda: bool(received), lambda: hub.step(1.25))
+        imu = received[0]
+        q = imu.orientation
+        assert (q.x, q.y, q.z, q.w) == (0, 0, 0, 0)
+        assert imu.orientation_covariance[0] == -1
+        assert imu.linear_acceleration.z == pytest.approx(9.81)
+        assert imu.angular_velocity.x == pytest.approx(0.1)
+
+
 def discovery_model(active):
     motor = '<motor joint="drive"/>' if active else ""
     return mujoco.MjModel.from_xml_string(f"""

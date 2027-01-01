@@ -325,10 +325,13 @@ fn points_message(
 }
 
 fn imu_message(header: Header, data: &Bound<'_, PyAny>) -> PyResult<Imu> {
-    let [w, x, y, z] = data.get_item("orientation")?.extract::<[f64; 4]>()?;
+    let orientation = data
+        .call_method1("get", ("orientation",))?
+        .extract::<Option<[f64; 4]>>()?;
+    let [w, x, y, z] = orientation.unwrap_or([0.0; 4]);
     let [ax, ay, az] = data.get_item("lin_acc")?.extract::<[f64; 3]>()?;
     let [gx, gy, gz] = data.get_item("ang_vel")?.extract::<[f64; 3]>()?;
-    Ok(Imu {
+    let mut imu = Imu {
         header,
         orientation: Quaternion { x, y, z, w },
         angular_velocity: Vector3 {
@@ -342,7 +345,11 @@ fn imu_message(header: Header, data: &Bound<'_, PyAny>) -> PyResult<Imu> {
             z: az,
         },
         ..Default::default()
-    })
+    };
+    if orientation.is_none() {
+        imu.orientation_covariance[0] = -1.0;
+    }
+    Ok(imu)
 }
 
 #[cfg(test)]
@@ -458,6 +465,27 @@ mod tests {
     }
 
     #[test]
+    fn imu_marks_missing_or_none_orientation_unknown() {
+        pyo3::prepare_freethreaded_python();
+        Python::with_gil(|py| {
+            let data = py
+                .eval(c"{'lin_acc': [5, 6, 7], 'ang_vel': [8, 9, 10]}", None, None)
+                .unwrap();
+            for explicit_none in [false, true] {
+                if explicit_none {
+                    data.set_item("orientation", py.None()).unwrap();
+                }
+                let result = imu_message(header(), &data);
+                assert!(result.is_ok(), "{result:?}");
+                let imu = result.unwrap();
+                let q = imu.orientation;
+                assert_eq!([q.x, q.y, q.z, q.w], [0.0; 4]);
+                assert_eq!(imu.orientation_covariance[0], -1.0);
+            }
+        });
+    }
+
+    #[test]
     fn imu_reorders_quaternion_and_preserves_vectors() {
         pyo3::prepare_freethreaded_python();
         Python::with_gil(|py| {
@@ -494,6 +522,7 @@ mod tests {
                     z: 10.0
                 }
             );
+            assert_eq!(imu.orientation_covariance, [0.0; 9]);
             assert_eq!(imu.header, header());
         });
     }

@@ -61,6 +61,8 @@ When the effective discovery range is `LOCALHOST`, the entrypoint selects `/etc/
 | Publish | `/<sensor>/points` | 3D LiDAR point cloud |
 | Publish | `/<sensor>/data` | IMU data |
 
+When IMU orientation is unknown, the plugin sets all four components of `orientation` to zero and `orientation_covariance[0]` to `-1`.
+
 The plugin requires the MuJoCo v0.1.0-rc3 `publish_step(model, data)` hook. In streaming and headless runs, MuJoCo applies commands before each `mj_step`. The plugin then publishes `/clock` and `/joint_states` once with the resulting `data.time`, including every catch-up step. `MJ_WS_RATE_HZ` controls stream frames and sensor output through `OutputHub`. A host that never retrieves `publish_step` during attachment raises an error on the first `publish()`. Drivers may reset or change simulation time between steps.
 
 Catch-up steps can publish bursts of `/clock` and `/joint_states`. At 500 Hz, a subscriber with a QoS history depth of 10 buffers only 20 ms per topic and can miss messages even with `RELIABLE`. If you need every step, increase the subscription depth to cover the longest delay between reads. In the warehouse test, depth 10 missed about 10% of messages and depth 1024 received every step.

@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 
 import mujoco
@@ -104,6 +105,7 @@ class _Plugin:
             core.queue_size, self._resolved["clock_topic"] if core.publish_clock else None,
             core.command_depth, self._sensors.namespace, self._sensors.node_name, self._resolved["cmd_vel"],
         )
+        self._lidar_schedule = {}
         self._publish_count = 0
         self._model = model
         self._data = data
@@ -146,9 +148,26 @@ class _Plugin:
         hub.register(self._publish_frame, kinds=frozenset(SUFFIXES))
         self._hub = hub
 
+    def _lidar_due(self, frame):
+        if not math.isfinite(frame.stamp):
+            return False
+        previous, last_slot, pending = self._lidar_schedule.get(frame.name, (None, 0, None))
+        if frame.stamp != previous:
+            slot = round(frame.stamp * 1e9) // 100_000_000
+            if previous is not None and frame.stamp < previous:
+                last_slot = 0
+            pending = {"lidar_2d", "lidar_3d"} if slot > last_slot else set()
+            self._lidar_schedule[frame.name] = frame.stamp, slot, pending
+        if frame.kind not in pending:
+            return False
+        pending.remove(frame.kind)
+        return True
+
     def _publish_frame(self, frame):
         pose = None
         if frame.kind in ("lidar_2d", "lidar_3d"):
+            if not self._lidar_due(frame):
+                return
             try:
                 body = self._data.body(frame.name)
             except KeyError:

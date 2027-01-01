@@ -124,3 +124,87 @@ def test_invalid_node_name(bridge, monkeypatch):
     with pytest.raises(SystemExit, match="invalid MJ_ROS_ARGS assignment -r __node:=a/b"):
         setup(None)
     bridge.assert_not_called()
+
+
+@pytest.mark.parametrize(("step_ms", "stream_hz"), [
+    (2, None), (7, None), (125, None), (2, 30), (7, 24), (5, 60), (2, 5),
+])
+def test_lidar_boundaries(bridge, step_ms, stream_hz):
+    from mj_devkit.output import Frame
+
+    plugin, _, _ = setup(None)
+    stamps = []
+    stamp = 0.0
+    step = 0
+    while not stamps or round(stamps[-1], 9) < 1:
+        step += 1
+        stamp += step_ms / 1000
+        if stream_hz and step * step_ms * stream_hz // 1000 == (step - 1) * step_ms * stream_hz // 1000:
+            continue
+        stamps.append(stamp)
+        for kind in ("lidar_3d", "lidar_2d", "imu", "rgb"):
+            plugin._publish_frame(Frame("sensor", kind, stamp, step))
+    expected = sorted({next(t for t in stamps if round(t, 9) >= i / 10) for i in range(1, 11)})
+    for kind in ("lidar_2d", "lidar_3d", "imu", "rgb"):
+        actual = [call.args[2] for call in bridge.return_value.publish_frame.call_args_list
+                  if call.args[1] == kind]
+        assert actual == (expected if kind.startswith("lidar") else stamps)
+
+
+def test_lidar_restart(bridge):
+    from mj_devkit.output import Frame
+
+    plugin, _, _ = setup(None)
+    for step, stamp in enumerate([0, .1, .1, .19, .12, .13, .58, 0, .01, .1]):
+        for name in ("front", "rear"):
+            for kind in ("lidar_2d", "lidar_3d"):
+                plugin._publish_frame(Frame(name, kind, stamp, step))
+    assert [call.args[:4] for call in bridge.return_value.publish_frame.call_args_list] == [
+        (name, kind, stamp, step)
+        for step, stamp in [(1, .1), (4, .12), (6, .58), (9, .1)]
+        for name in ("front", "rear")
+        for kind in ("lidar_2d", "lidar_3d")
+    ]
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
+def test_lidar_ignores_nonfinite_stamp(bridge, invalid):
+    from mj_devkit.output import Frame
+
+    plugin, _, _ = setup(None)
+    for stamp in (.1, invalid, .15, .2):
+        for kind in ("lidar_2d", "lidar_3d"):
+            plugin._publish_frame(Frame("front", kind, stamp, None))
+    assert [call.args[1:3] for call in bridge.return_value.publish_frame.call_args_list] == [
+        (kind, stamp) for stamp in (.1, .2) for kind in ("lidar_2d", "lidar_3d")
+    ]
+
+
+def test_lidar_rangefinder_pair(bridge):
+    from mj_devkit.output import setup_output
+
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco>
+          <option timestep=".007"/>
+          <worldbody>
+            <geom type="plane" size="1 1 .1"/>
+            <body name="laser" pos="0 0 1"><site name="ray" zaxis="0 0 -1"/></body>
+          </worldbody>
+          <sensor><rangefinder site="ray"/></sensor>
+        </mujoco>
+    """)
+    data = mujoco.MjData(model)
+    plugin = mujoco_ros_io.setup(model, data, None)
+    hub = setup_output(model=model, data=data, joint=False)
+    plugin.register_output(hub)
+    for step in range(1, 30):
+        mujoco.mj_step(model, data)
+        hub.step(data.time, physics_step=step, synchronized=True)
+    calls = bridge.return_value.publish_frame.call_args_list
+    assert len(calls) == 4
+    for scan, cloud, expected in [(calls[0], calls[1], .105), (calls[2], calls[3], .203)]:
+        assert scan.args[1] == "lidar_2d"
+        assert cloud.args[1] == "lidar_3d"
+        assert scan.args[2] == cloud.args[2]
+        assert scan.args[2] == pytest.approx(expected)
+        assert scan.args[3]["ranges"][0] == -cloud.args[3][0, 2] == 1

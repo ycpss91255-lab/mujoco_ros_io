@@ -957,7 +957,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python3 -m venv /opt/mujoco-venv \
     && /opt/mujoco-venv/bin/pip install --no-cache-dir mujoco==3.12.0
 ENV MJ_PYTHON=/opt/mujoco-venv/bin/python
-USER user
+USER 1001
 
 FROM ${MUJOCO_IMAGE} AS runtime
 

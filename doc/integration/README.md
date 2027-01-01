@@ -77,7 +77,9 @@ LiDAR 和 IMU，用於量測相機讀取成本對串流的影響。兩種模式�
 
 在專用的 ROS domain 73 執行 `bash test/docker/static-peer.sh <runtime-image> 10`。
 每輪重啟 peer，訂閱 `/clock` 和 `/imu/data`，並以不同速度送出 `/cmd_vel`。
-模擬端直接檢查兩輪控制值和關節速度。預設的 smoke 在 bridge 與 host 各跑一次同機矩陣。
+模擬端直接檢查兩輪控制值和關節速度。此指令涵蓋 bridge 與 host。
+一般 `bash test/docker/smoke.sh` 只跑 bridge 同機矩陣，每格一次。
+CI 使用 `MJ_SMOKE_HOST_PEERS=1 bash test/docker/smoke.sh`，同時驗證兩種模式。
 請確定網域中沒有其他機器人或控制器。
 
 - 同機 host 測試預設使用 `hostname -I` 的第一個位址，可用 `PEER_HOST_ADDRESS` 指定。
@@ -90,3 +92,33 @@ LiDAR 和 IMU，用於量測相機讀取成本對串流的影響。兩種模式�
   使用 `bridge` 時，兩台主機需有同名的 `PEER_NETWORK`，且兩端容器公布的位址
   必須能雙向傳送 DDS 單播封包。一般 Docker bridge 需另設路由或轉送。
   兩種模式都要求 SUBNET 對照完整通過，避免把網路不通誤判為隔離成功。
+
+### Rootless Docker 同機 host 測試
+
+使用 slirp4netns 時，僅指定 bridge gateway 無法讓模擬端回傳 DDS 封包。
+先以 `ip -br -4 addr` 確認兩個主機位址。第一個是模擬端可達的主機位址，
+第二個是主機已持有的備用位址（例如閒置的 bridge 介面），其所在的 /24
+須可供 rootless Docker 建立獨立網路，且末碼不可為 0、254、255。
+確認備用位址的 UDP 25662、25663 可發布。沒有合適位址時可直接跑預設 smoke。
+
+在儲存庫根目錄執行下列指令，依提示輸入兩個位址。若需資源標籤，先匯出
+`MUJOCO_ROS_IO_DOCKER_LABELS`。測試會自動發布回程埠，結束後移除測試網路。
+
+```bash
+(
+    set -euo pipefail
+    source test/docker/env.sh
+    read -rp '模擬端主機位址: ' PEER_HOST_ADDRESS
+    read -rp '備用回程位址: ' PEER_RETURN_ADDRESS
+    export PEER_HOST_ADDRESS PEER_RETURN_ADDRESS
+    export PEER_NETWORK="peer-host-$$"
+    prefix=${PEER_RETURN_ADDRESS%.*}
+    docker network create "${docker_labels[@]}" --subnet "$prefix.0/24" \
+        --gateway "$prefix.254" "$PEER_NETWORK"
+    trap 'docker network rm "$PEER_NETWORK"' EXIT
+    MJ_SMOKE_HOST_PEERS=1 bash test/docker/smoke.sh
+)
+```
+
+如需每格十次，將上方 smoke 指令換成 `bash test/docker/static-peer.sh <runtime-image> 10`，
+並將 `<runtime-image>` 換成已建置的映像名稱。

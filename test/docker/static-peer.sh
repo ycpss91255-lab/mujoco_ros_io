@@ -97,8 +97,10 @@ run_case() {
 }
 
 case "${3:-local}" in
-    local)
-        for mode in bridge host; do
+    local|local-bridge)
+        modes=(bridge)
+        if [[ "${3:-local}" == local ]]; then modes+=(host); fi
+        for mode in "${modes[@]}"; do
             run_case "$mode" local LOCALHOST auto
             run_case "$mode" local LOCALHOST static
             run_case "$mode" local SUBNET static

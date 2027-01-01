@@ -52,7 +52,11 @@ for image in "$layer" "$plain_layer"; do
 done
 
 docker pull ros:jazzy
-bash test/docker/static-peer.sh "$layer"
+case "${MJ_SMOKE_HOST_PEERS:-0}" in
+    0) bash test/docker/static-peer.sh "$layer" 1 local-bridge ;;
+    1) bash test/docker/static-peer.sh "$layer" 1 local ;;
+    *) echo "MJ_SMOKE_HOST_PEERS must be 0 or 1" >&2; exit 2 ;;
+esac
 mkdir -m 777 "$work/sensors"
 bash test/docker/sensors.sh "$layer" "$work/sensors"
 model_args=()

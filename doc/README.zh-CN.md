@@ -24,10 +24,11 @@ sim="$(docker run --rm -d \
   mujoco-ros-io:local mj-up headless --steps 15000)"
 docker run --rm --network "container:$sim" \
   --user 1002:1002 -e HOME=/tmp \
-  --mount "type=bind,src=$PWD/config/fastdds-localhost.xml,dst=/fastdds-localhost.xml,readonly" \
-  -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml \
-  -e ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT -e ROS_DOMAIN_ID=73 \
-  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+  -v "$PWD/config/fastdds-localhost.xml:/etc/mujoco_ros_io/fastdds-localhost.xml:ro" \
+  -v "$PWD/script/ros-io-entrypoint.sh:/entrypoint.sh:ro" \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=0 \
+  --entrypoint bash ros:jazzy -ec 'source /entrypoint.sh
+    ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
@@ -43,9 +44,17 @@ smoke 脚本接受三个可选的环境变量。未设置或为空时使用默�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 两个 runtime 标签使用 `local/team`，临时基础镜像使用 `local/team-noble`。默认为 `mujoco-ros-io` 和 `mujoco-noble`。请提供不含标签或 digest 的小写 repository 路径。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 每个以空格分隔的 `key=value` 在每次 build 和 run 时添加一个 `--label`。key 不能为空。默认不添加 label。 |
 
-MuJoCo rc3 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `73`。两个容器只需共享网络命名空间，可使用不同 UID 和独立的 IPC 命名空间。客户端启动 ROS 前，请按上例挂载相同的 XML 并设置环境变量。若需启用子网发现，启动仿真器时加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，并让客户端在相同域中使用子网发现。
+MuJoCo rc3 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `0`。两个容器只需共享网络命名空间，可使用不同 UID 和独立的 IPC 命名空间。客户端启动 ROS 前，请按上例挂载相同的 XML 并设置环境变量。请将仿真器的 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 改为 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`，并让客户端使用相同的域和发现范围。旧变量已失效。`SUBNET` 使用 ROS 原生发现机制并保留 `ROS_STATIC_PEERS`。默认的 `LOCALHOST` 若收到非空的 `ROS_STATIC_PEERS`，会拒绝启动。
 
-实际发现范围为 `LOCALHOST` 时，入口脚本会选用 `/etc/mujoco_ros_io/fastdds-localhost.xml`。即使禁用内置传输，Jazzy 的 `rmw_fastrtps_cpp` 在 ROS 设为 `LOCALHOST` 时仍会加入共享内存。因此使用随附配置时，双方都设置 `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`，由 XML 限制发现和数据传输只使用回环接口上的 UDPv4。入口脚本会清除 `MJ_ROS_DISCOVERY_RANGE`，让插件保留此设置。每次改为 `SYSTEM_DEFAULT` 时，入口脚本都会在标准错误流中输出一行消息，说明此变更以及 `ROS_STATIC_PEERS` 会被忽略，即使未指定静态节点也一样。此模式下，中间件会忽略 `ROS_STATIC_PEERS`，XML 将 `maxInitialPeersRange` 设为 32，与 Jazzy 的本机发现范围一致。外部节点即使设置 `ROS_STATIC_PEERS`，也无法订阅或发送命令。使用 host 网络时，同一主机的进程共享回环接口。若将 `FASTRTPS_DEFAULT_PROFILES_FILE` 设为非空路径，入口脚本会保留该设置。自定义配置若允许其他接口，即使使用 `LOCALHOST` 也可能对外开放话题与命令。`SUBNET` 不受此限制。
+入口脚本会打印发现范围、域和配置文件路径。`docker exec` 启动的交互式 shell 也会加载这些设置。`LOCALHOST` 下双方内部使用 `SYSTEM_DEFAULT`，将发现和数据传输限制在回环接口的 UDPv4 上，避免 Jazzy 的 `rmw_fastrtps_cpp` 加入共享内存。内置 XML 将 `maxInitialPeersRange` 设为 32。host 网络会与主机进程共享回环接口。
+
+空字符串视为未设置。发现范围只接受 `LOCALHOST` 和 `SUBNET`。`ROS_DOMAIN_ID` 须为 0 到 232 的十进制整数，不可加前导零。请勿设置 `ROS_DISCOVERY_SERVER` 和 `ROS_LOCALHOST_ONLY`。只支持 `rmw_fastrtps_cpp`。自定义的 `FASTRTPS_DEFAULT_PROFILES_FILE` 须为可读的普通文件，入口脚本会先警告再打印发现设置，隔离由用户负责。在 `LOCALHOST` 明确指定内置路径仍采用默认行为。
+
+直接执行 `docker exec <container> ros2 ...` 会跳过入口脚本和 bashrc，只继承 Docker 配置的环境，没有配置文件初始化、验证或日志。非交互式客户端请按下例显式调用入口脚本。运行时镜像可能没有 ROS CLI，需要 CLI 时请使用上方独立的 Jazzy 容器。
+
+```bash
+docker exec "$sim" /usr/local/lib/base/entrypoint.sh printenv ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID
+```
 
 ## 话题接口
 

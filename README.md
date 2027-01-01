@@ -24,10 +24,11 @@ sim="$(docker run --rm -d \
   mujoco-ros-io:local mj-up headless --steps 15000)"
 docker run --rm --network "container:$sim" \
   --user 1002:1002 -e HOME=/tmp \
-  --mount "type=bind,src=$PWD/config/fastdds-localhost.xml,dst=/fastdds-localhost.xml,readonly" \
-  -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml \
-  -e ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT -e ROS_DOMAIN_ID=73 \
-  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+  -v "$PWD/config/fastdds-localhost.xml:/etc/mujoco_ros_io/fastdds-localhost.xml:ro" \
+  -v "$PWD/script/ros-io-entrypoint.sh:/entrypoint.sh:ro" \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=0 \
+  --entrypoint bash ros:jazzy -ec 'source /entrypoint.sh
+    ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
@@ -43,9 +44,17 @@ The smoke scripts accept three optional environment variables. Unset or empty va
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | Use `local/team` for both runtime tags and `local/team-noble` for the temporary base. Defaults are `mujoco-ros-io` and `mujoco-noble`. Supply a lowercase repository path without a tag or digest. |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | Add one `--label` per space-separated `key=value` pair to each build and run. Keys must be nonempty. No labels are added by default. |
 
-MuJoCo rc3 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. The containers share a network namespace and use different UIDs with separate IPC namespaces. Before starting ROS on the peer, mount the same XML and set both environment variables as shown above. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
+MuJoCo rc3 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `0`. The containers share a network namespace and use different UIDs with separate IPC namespaces. Before starting ROS on the peer, mount the same XML and set the environment variables as shown above. Replace `MJ_ROS_DISCOVERY_RANGE=SUBNET` with `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` on the simulator and configure clients for the same domain and range. The old variable is ignored. `SUBNET` uses native ROS discovery and preserves `ROS_STATIC_PEERS`. With the default `LOCALHOST`, a nonempty `ROS_STATIC_PEERS` stops startup.
 
-When the effective discovery range is `LOCALHOST`, the entrypoint selects `/etc/mujoco_ros_io/fastdds-localhost.xml`. Jazzy’s `rmw_fastrtps_cpp` adds shared memory when ROS sets `LOCALHOST`, even with built-in transports disabled. For the bundled profile, both sides use `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT` so the XML enforces loopback-only UDPv4 discovery and data transfer. The entrypoint clears `MJ_ROS_DISCOVERY_RANGE` so the plugin keeps this setting. Whenever the entrypoint switches to `SYSTEM_DEFAULT`, it logs the change and the ignored `ROS_STATIC_PEERS` setting once on stderr, even if no peers were specified. In this mode, the middleware ignores `ROS_STATIC_PEERS` and the XML sets `maxInitialPeersRange` to 32 to match Jazzy’s local discovery range. External peers cannot use `ROS_STATIC_PEERS` to subscribe or send commands. With host networking, processes on the host share loopback. Setting `FASTRTPS_DEFAULT_PROFILES_FILE` to a nonempty path replaces this protection with your own transport settings. A profile that allows other interfaces can expose topics and commands even with `LOCALHOST`. The entrypoint leaves `SUBNET` unrestricted.
+The entrypoint reports the range, domain and profile. Interactive shells started with `docker exec` also load these settings. For `LOCALHOST`, both sides use `SYSTEM_DEFAULT` internally so Jazzy’s `rmw_fastrtps_cpp` leaves discovery and data transfer on loopback UDPv4 without adding shared memory. The bundled XML sets `maxInitialPeersRange` to 32. Host networking shares loopback with host processes.
+
+Empty values use defaults. Only `LOCALHOST` and `SUBNET` are valid. Set `ROS_DOMAIN_ID` to a decimal integer from 0 to 232 without leading zeros. Leave `ROS_DISCOVERY_SERVER` and `ROS_LOCALHOST_ONLY` unset. Only `rmw_fastrtps_cpp` is supported. A custom `FASTRTPS_DEFAULT_PROFILES_FILE` must be a readable regular file. A custom path triggers a warning before the discovery log and makes isolation your responsibility. Explicitly selecting the bundled path in `LOCALHOST` uses the default behavior.
+
+Direct `docker exec <container> ros2 ...` bypasses both the entrypoint and bashrc. It inherits Docker’s configured environment without the runtime profile setup, validation or log. For non-interactive clients, run the entrypoint explicitly as below. The runtime image may lack the ROS CLI, so use the separate Jazzy client above for CLI commands.
+
+```bash
+docker exec "$sim" /usr/local/lib/base/entrypoint.sh printenv ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID
+```
 
 ## Topics
 

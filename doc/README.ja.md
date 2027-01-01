@@ -24,10 +24,11 @@ sim="$(docker run --rm -d \
   mujoco-ros-io:local mj-up headless --steps 15000)"
 docker run --rm --network "container:$sim" \
   --user 1002:1002 -e HOME=/tmp \
-  --mount "type=bind,src=$PWD/config/fastdds-localhost.xml,dst=/fastdds-localhost.xml,readonly" \
-  -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml \
-  -e ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT -e ROS_DOMAIN_ID=73 \
-  ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
+  -v "$PWD/config/fastdds-localhost.xml:/etc/mujoco_ros_io/fastdds-localhost.xml:ro" \
+  -v "$PWD/script/ros-io-entrypoint.sh:/entrypoint.sh:ro" \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=0 \
+  --entrypoint bash ros:jazzy -ec 'source /entrypoint.sh
+    ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
@@ -43,9 +44,17 @@ smoke スクリプトは 3 つの任意の環境変数を受け付けます。�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 2 つの runtime タグに `local/team`、一時ベースに `local/team-noble` を使います。既定は `mujoco-ros-io` と `mujoco-noble` です。タグや digest を含まない小文字の repository パスを指定してください。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 空白区切りの `key=value` ごとに、各 build と run へ `--label` を 1 つ追加します。key は空にできません。既定ではラベルを追加しません。 |
 
-MuJoCo rc3 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。両コンテナはネットワーク名前空間を共有し、異なる UID と独立した IPC 名前空間を使用できます。クライアントでは ROS の起動前に上の例のように同じ XML をマウントし、環境変数を設定してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
+MuJoCo rc3 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `0` です。両コンテナはネットワーク名前空間を共有し、異なる UID と独立した IPC 名前空間を使用できます。クライアントでは ROS の起動前に上の例のように同じ XML をマウントし、環境変数を設定してください。シミュレーターの `MJ_ROS_DISCOVERY_RANGE=SUBNET` を `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` に置き換え、クライアント側でも同じドメインと探索範囲を指定してください。旧変数は無効です。`SUBNET` では ROS 標準の探索を使い、`ROS_STATIC_PEERS` をそのまま渡します。既定の `LOCALHOST` では `ROS_STATIC_PEERS` が空でないと起動に失敗します。
 
-探索範囲が `LOCALHOST` の場合、エントリーポイントは `/etc/mujoco_ros_io/fastdds-localhost.xml` を選択します。組み込みトランスポートを無効にしても、Jazzy の `rmw_fastrtps_cpp` は ROS の `LOCALHOST` 設定で共有メモリを追加します。付属の設定を使う場合は双方で `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT` を指定し、XML で探索とデータ転送をループバックの UDPv4 に限定します。プラグインがこの設定を維持するよう、エントリーポイントは `MJ_ROS_DISCOVERY_RANGE` を解除します。エントリーポイントは `SYSTEM_DEFAULT` に切り替えるたびに、静的ピアの指定の有無にかかわらず、変更内容と `ROS_STATIC_PEERS` が無視されることを標準エラーに 1 行で出力します。このモードではミドルウェアは `ROS_STATIC_PEERS` を無視します。XML の `maxInitialPeersRange` は Jazzy のローカル探索範囲に合わせて 32 に設定しています。外部ノードは `ROS_STATIC_PEERS` を指定しても購読やコマンド送信ができません。host ネットワークでは同じホストのプロセスがループバックを共有します。`FASTRTPS_DEFAULT_PROFILES_FILE` に空でないパスを指定すると、その設定が優先されます。他のインターフェースを許可すると、`LOCALHOST` でもトピックやコマンドが外部に公開される場合があります。`SUBNET` にはこの制限を適用しません。
+エントリーポイントは探索範囲、ドメイン、プロファイルのパスを表示します。`docker exec` で起動する対話シェルも同じ設定を読み込みます。`LOCALHOST` では双方が内部で `SYSTEM_DEFAULT` を使い、探索とデータ転送をループバックの UDPv4 に限定して、Jazzy の `rmw_fastrtps_cpp` による共有メモリの追加を防ぎます。付属 XML の `maxInitialPeersRange` は 32 です。host ネットワークではホストのプロセスとループバックを共有します。
+
+空文字列は未設定として扱います。探索範囲は `LOCALHOST` と `SUBNET` のみ、`ROS_DOMAIN_ID` は 0 から 232 までの十進整数で、先頭に余分な 0 は付けられません。`ROS_DISCOVERY_SERVER` と `ROS_LOCALHOST_ONLY` は設定しないでください。`rmw_fastrtps_cpp` のみをサポートします。`FASTRTPS_DEFAULT_PROFILES_FILE` に指定する独自ファイルは読み取り可能な通常ファイルに限ります。探索ログの前に警告が表示され、分離は利用者の責任になります。`LOCALHOST` で付属パスを指定した場合は既定の動作になります。
+
+直接 `docker exec <container> ros2 ...` を実行すると、エントリーポイントと bashrc を経由せず、Docker の設定だけが渡ります。プロファイルの初期化、検証、ログ出力は行われません。非対話クライアントでは次のようにエントリーポイントを呼び出してください。実行用イメージに ROS CLI が含まれない場合は、上記の Jazzy コンテナを使用してください。
+
+```bash
+docker exec "$sim" /usr/local/lib/base/entrypoint.sh printenv ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID
+```
 
 ## トピック仕様
 

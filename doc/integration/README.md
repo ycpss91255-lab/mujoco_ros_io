@@ -47,10 +47,10 @@ ROS 訂閱回呼的 wall time。模擬時間偏差是訊息 header stamp 減去�
 測試在 warehouse 場景的暫存副本中新增 IMU 的 frame quaternion 和三個測試用 actuator。
 控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬器與同機探針共用 host network，
 各自使用獨立 IPC、不同 UID，並載入相同的 loopback UDPv4 設定檔。
-同機 domain 0/LOCALHOST 及另一台 NUC 的 domain 73、0/SUBNET 探針都要成功隔離。
+測試將模擬器網域固定為 73（一般預設為 0）。同機 domain 0/LOCALHOST 及另一台 NUC 的 domain 73、0/SUBNET 探針都要成功隔離。
 跨機探針列出 topic，連續五秒傳送 `/cmd_vel`，檢查模擬器的發佈者和命令訂閱者。
 每次探測期間，模擬時間必須前進，左右輪控制值須為零，輪速絕對值須小於 0.01 rad/s。
-另起 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 模擬器做正向對照，domain 73 探針必須看到
+另起 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 模擬器做正向對照，domain 73 探針必須看到
 `/clock`、`/joint_states` 並匹配 `/cmd_vel`，且兩輪須同時收到控制並超過 1 rad/s。
 紀錄存於 `isolation-other-nuc.log`、`isolation-other-nuc-0.log` 和 `positive-control/remote.log`。
 
@@ -66,7 +66,7 @@ source test/docker/env.sh
 discovery=()
 out=$(mktemp -d "$PWD/run.XXXXXX")
 chmod 777 "$out"
-id=$(docker run -d --init "${docker_labels[@]}" --network host \
+id=$(docker run -d --init -e ROS_DOMAIN_ID=73 "${docker_labels[@]}" --network host \
   -v "$PWD/test/integration:/probe:ro" \
   -v "$out:/evidence" -e MJ_INTEGRATION_MODE=hook -e MJ_INTEGRATION_VIDEO_MODE=viewer-only \
   -e MJ_WS_RATE_HZ=10 -e MJ_WS_PORT=35930 "${discovery[@]}" "$IMAGE" mj-up scene \
@@ -84,7 +84,7 @@ bash test/integration/remote-isolation.sh 73 isolate
 bash test/integration/remote-isolation.sh 0 isolate
 ```
 
-用 `docker rm -f "$id"` 停止預設模擬器，改用 `discovery=(-e MJ_ROS_DISCOVERY_RANGE=SUBNET)` 和新的證據目錄重啟。
+用 `docker rm -f "$id"` 停止預設模擬器，改用 `discovery=(-e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET)` 和新的證據目錄重啟。
 重新取得 offset，在 peer 執行 `bash test/integration/remote-isolation.sh 73 drive`，
 回模擬端執行 `python3 test/integration/wheels.py drive "$out/controls.csv" "$offset"` 後停止模擬器。
 
@@ -120,6 +120,9 @@ LiDAR 和 IMU，用於量測相機讀取成本對串流的影響。兩種模式�
 在專用的 ROS domain 73 執行 `bash test/docker/static-peer.sh <runtime-image> 10`。
 每輪重啟 peer，訂閱 `/clock` 和 `/imu/data`，並以不同速度送出 `/cmd_vel`。
 模擬端直接檢查兩輪控制值和關節速度。此指令涵蓋 bridge 與 host。
+模擬端在預設 `LOCALHOST` 下若指定非空的 `ROS_STATIC_PEERS`，必須在啟動前失敗。
+矩陣的 static 欄則只在外部探針指定模擬端位址。預設隔離時探針應無法收發，
+模擬端明確設定 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 時應能收發並帶動兩輪。
 一般 `bash test/docker/smoke.sh` 只跑 bridge 同機矩陣，每格一次。
 CI 使用 `MJ_SMOKE_HOST_PEERS=1 bash test/docker/smoke.sh`，同時驗證兩種模式。
 請確定網域中沒有其他機器人或控制器。

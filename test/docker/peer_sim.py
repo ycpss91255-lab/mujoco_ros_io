@@ -1,4 +1,5 @@
 import os
+import socket
 import time
 
 import mujoco
@@ -19,6 +20,10 @@ model = mujoco.MjModel.from_xml_string("""
 </mujoco>
 """)
 data = mujoco.MjData(model)
+if os.environ.get("RESERVE_DISCOVERY_PORTS"):
+    ports = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(6)]
+    for index, port in enumerate(ports):
+        port.bind(("", 7410 + 250 * int(os.environ["ROS_DOMAIN_ID"]) + 2 * index))
 plugin = setup(model, data, None)
 if os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE"):
     shm = [name for name in os.listdir("/dev/shm") if "fastrtps" in name]

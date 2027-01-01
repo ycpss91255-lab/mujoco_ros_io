@@ -36,6 +36,9 @@ run_case() {
         options+=(-e MJ_ROS_DISCOVERY_RANGE=SUBNET)
         expected=$trials
     fi
+    if [[ "$mode" == bridge && "$location" == shared ]]; then
+        options+=(-e RESERVE_DISCOVERY_PORTS=1)
+    fi
     sim="$(docker run -d --user 1000:1000 "${common[@]}" --network "$sim_net" "${options[@]}" \
         "$image" bash -ec '
             export PYTHONPATH="/opt/mujoco/framework:/opt/mujoco${PYTHONPATH:+:$PYTHONPATH}"

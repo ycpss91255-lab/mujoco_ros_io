@@ -111,10 +111,18 @@ def test_smoke_host_peers(tmp_path):
 
 def test_localhost_transport():
     import xml.etree.ElementTree as ET
+    from ipaddress import IPv4Address
 
     profile = ET.parse(ROOT / "config/fastdds-localhost.xml")
     rtps = profile.find("participant[@is_default_profile='true']/rtps")
     assert rtps.findtext("useBuiltinTransports") == "false"
-    transports = {item.findtext("transport_id"): item.findtext("type")
+    transports = {item.findtext("transport_id"): item
                   for item in profile.findall("transport_descriptors/transport_descriptor")}
-    assert [transports[item.text] for item in rtps.findall("userTransports/transport_id")] == ["UDPv4"]
+    transport_id, = rtps.findall("userTransports/transport_id")
+    transport = transports[transport_id.text]
+    assert transport.findtext("type") == "UDPv4"
+    assert transport.findtext("maxInitialPeersRange") == "32"
+    address, = transport.findall("interfaceWhiteList/*")
+    assert IPv4Address(address.text).is_loopback
+    assert rtps.find("builtin/metatrafficUnicastLocatorList/locator/udpv4") is not None
+    assert rtps.findtext("builtin/initialPeersList/locator/udpv4/address") == "localhost"

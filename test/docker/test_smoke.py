@@ -126,3 +126,32 @@ def test_localhost_transport():
     assert IPv4Address(address.text).is_loopback
     assert rtps.find("builtin/metatrafficUnicastLocatorList/locator/udpv4") is not None
     assert rtps.findtext("builtin/initialPeersList/locator/udpv4/address") == "localhost"
+
+
+REWRITE_LOG = ("LOCALHOST isolation enforced by fastdds-localhost.xml; "
+               "ROS_AUTOMATIC_DISCOVERY_RANGE set to SYSTEM_DEFAULT, ROS_STATIC_PEERS ignored")
+
+
+@pytest.mark.parametrize("discovery,profile,peers,rewrite", [
+    ("LOCALHOST", "", "", True),
+    ("LOCALHOST", "", "alpha;beta", True),
+    ("SUBNET", "", "alpha;beta", False),
+    ("SUBNET", "/custom.xml", "alpha;beta", False),
+    ("LOCALHOST", "/custom.xml", "alpha;beta", False),
+])
+def test_entrypoint_discovery(discovery, profile, peers, rewrite):
+    env = dict(PATH=os.environ["PATH"], ROS_AUTOMATIC_DISCOVERY_RANGE=discovery,
+               ROS_STATIC_PEERS=peers, FASTRTPS_DEFAULT_PROFILES_FILE=profile)
+    if discovery == "SUBNET":
+        env["MJ_ROS_DISCOVERY_RANGE"] = discovery
+    result = subprocess.run(["bash", "-ec", r"""
+        source() { :; }
+        . script/ros-io-entrypoint.sh
+        printf '%s\n' "$ROS_AUTOMATIC_DISCOVERY_RANGE" "$ROS_STATIC_PEERS" "$FASTRTPS_DEFAULT_PROFILES_FILE"
+    """], cwd=ROOT, env=env, capture_output=True, text=True, check=True)
+    assert result.stderr.splitlines() == ([REWRITE_LOG] if rewrite else [])
+    assert result.stdout.splitlines() == [
+        "SYSTEM_DEFAULT" if rewrite else discovery,
+        peers,
+        "/etc/mujoco_ros_io/fastdds-localhost.xml" if rewrite else profile,
+    ]

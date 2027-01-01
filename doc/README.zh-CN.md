@@ -61,6 +61,8 @@ MuJoCo rc3 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Ja
 | 发布 | `/<sensor>/points` | 3D LiDAR 点云 |
 | 发布 | `/<sensor>/data` | IMU 数据 |
 
+IMU 姿态未知时，插件会将 `orientation` 的四个分量都设为 0，并将 `orientation_covariance[0]` 设为 `-1`。
+
 插件需要 MuJoCo v0.1.0-rc3 的 `publish_step(model, data)`。串流和无界面模式都在每次 `mj_step` 前应用指令，步后以 `data.time` 为时间戳各发布一次 `/clock` 和 `/joint_states`，包括追赶进度时的每一步。`MJ_WS_RATE_HZ` 控制串流帧和 `OutputHub` 传感器输出。主机若未在挂载时获取 `publish_step`，首次调用 `publish()` 时插件会报错。驱动程序可以在步与步之间重置或修改模拟时间。
 
 补步时，`/clock` 和 `/joint_states` 会在短时间内连续发布。当物理频率为 500 Hz、订阅端 QoS 历史深度为 10 时，每个话题只能保留 20 ms 的消息，即使使用 `RELIABLE` 也可能漏收。若需要每一步的数据，请根据两次读取之间的最长间隔增大订阅队列深度。仓库测试中，深度 10 约漏收 10%，深度 1024 则收到了每一步。

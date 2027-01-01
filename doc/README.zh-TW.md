@@ -61,6 +61,8 @@ MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Ja
 | 發布 | `/<sensor>/points` | 3D LiDAR 點雲 |
 | 發布 | `/<sensor>/data` | IMU 資料 |
 
+IMU 姿態未知時，外掛會將 `orientation` 的四個分量都設為 0，並將 `orientation_covariance[0]` 設為 `-1`。
+
 外掛需要 MuJoCo v0.1.0-rc3 的 `publish_step(model, data)`。串流與無介面模式都在每次 `mj_step` 前套用指令，步後以 `data.time` 為時間戳各發布一次 `/clock` 和 `/joint_states`，補跑的每一步也一樣。`MJ_WS_RATE_HZ` 控制串流影格與 `OutputHub` 感測器輸出。主機若未在掛載時取得 `publish_step`，首次呼叫 `publish()` 時外掛會回報錯誤。驅動程式可在步與步之間重設或修改模擬時間。
 
 補步時，`/clock` 和 `/joint_states` 會在短時間內連續發布。當物理頻率為 500 Hz、訂閱端 QoS 歷史深度為 10 時，每個主題只能保留 20 ms 的訊息，即使使用 `RELIABLE` 也可能漏收。若需要每一步的資料，請依兩次讀取之間的最長間隔加深訂閱佇列。倉庫測試中，深度 10 約漏收 10%，深度 1024 則收到每一步。

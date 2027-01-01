@@ -33,6 +33,14 @@ Dockerfile 按摘要固定已发布的 MuJoCo v0.1.0-rc2 镜像。验证脚本�
 
 使用模板时，先运行 `just image base`，再运行 `just docker build -t runtime`。运行 `just image smoke` 可验证两种基础镜像。
 
+smoke 脚本接受三个可选的环境变量。未设置或为空时使用默认值。
+
+| 变量 | 示例 | 作用 |
+| --- | --- | --- |
+| `MUJOCO_ROS_IO_DOCKER_BUILDER` | `worker_1` | 改用 `docker buildx build --builder NAME --load`。默认为 `docker build`。 |
+| `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 两个 runtime 标签使用 `local/team`，临时基础镜像使用 `local/team-noble`。默认为 `mujoco-ros-io` 和 `mujoco-noble`。请提供不含标签或 digest 的小写 repository 路径。 |
+| `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 每个以空格分隔的 `key=value` 在每次 build 和 run 时添加一个 `--label`。key 不能为空。默认不添加 label。 |
+
 MuJoCo rc2 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `73`。使用 Fast DDS 时，客户端容器的 UID 必须与仿真器相同。示例采用默认的 `MUJOCO_USER`（`1000:1000`）。如果修改 `MUJOCO_USER` 或通过 `--user` 启动仿真器，请同步调整客户端的 `--user`。若需启用子网发现，启动仿真器时加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，并让客户端在相同域中使用子网发现。
 
 ## 话题接口

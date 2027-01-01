@@ -33,6 +33,14 @@ Dockerfile は公開済みの MuJoCo v0.1.0-rc2 イメージをダイジェス�
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 
+smoke スクリプトは 3 つの任意の環境変数を受け付けます。未設定または空の場合は既定値を使います。
+
+| 変数 | 例 | 効果 |
+| --- | --- | --- |
+| `MUJOCO_ROS_IO_DOCKER_BUILDER` | `worker_1` | `docker buildx build --builder NAME --load` を使います。既定は `docker build` です。 |
+| `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 2 つの runtime タグに `local/team`、一時ベースに `local/team-noble` を使います。既定は `mujoco-ros-io` と `mujoco-noble` です。タグや digest を含まない小文字の repository パスを指定してください。 |
+| `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 空白区切りの `key=value` ごとに、各 build と run へ `--label` を 1 つ追加します。key は空にできません。既定ではラベルを追加しません。 |
+
 MuJoCo rc2 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
 
 ## トピック仕様

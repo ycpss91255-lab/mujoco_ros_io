@@ -26,7 +26,7 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq python3-yaml
+          sudo apt-get install -y jq python3-yaml python3-pytest
       - name: Verify merge group repository origin
         id: trust
         if: github.event_name == 'merge_group'
@@ -39,6 +39,8 @@ jobs:
         run: bash .base/script/ci/merge_group_trust.sh >> "$GITHUB_OUTPUT"
       - name: Test CI workflow
         run: python3 test/integration/ci_rollup_test.py -v
+      - name: Test Docker smoke arguments
+        run: python3 -m pytest -q test/docker/test_smoke.py
 
   plugin-test:
     runs-on: ubuntu-latest
@@ -47,7 +49,6 @@ jobs:
       contents: read
     container:
       image: ros:jazzy
-      options: --label ws=gazebo_ws --label owner=mujoco_ros_io-17
     defaults:
       run:
         shell: bash
@@ -93,8 +94,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and verify the MuJoCo ROS layer
-        env:
-          DOCKER_OWNER: mujoco_ros_io-17
         run: bash test/docker/smoke.sh
 
   call-docker-build:

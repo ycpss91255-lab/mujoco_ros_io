@@ -577,7 +577,7 @@ COPY Dockerfile /lint/Dockerfile
 # symlinks since the target sits inside the build context).
 COPY script/*.sh /lint/
 COPY test/docker/*.sh /lint/docker/
-RUN shellcheck -S warning /lint/verify-mujoco-base.sh /lint/ros-io-entrypoint.sh /lint/docker/*.sh
+RUN shellcheck -P SCRIPTDIR -S warning /lint/verify-mujoco-base.sh /lint/ros-io-entrypoint.sh /lint/docker/*.sh
 # Helpers sourced by the wrappers. Must sit next to them so
 # build.sh / run.sh / exec.sh / stop.sh / setup.sh can source _lib.sh
 # (which in turn sources i18n.sh); setup.sh also sources _tui_conf.sh.
@@ -948,6 +948,16 @@ ENV PATH="/usr/local/cargo/bin:/opt/wheel-build/bin:${PATH}"
 WORKDIR /build/plugin
 COPY plugin/ ./
 RUN . /opt/ros/jazzy/setup.bash && maturin build --release --locked --interpreter python --out /artifacts
+
+FROM ubuntu:24.04 AS smoke-noble
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates libgl1 libglfw3 python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 1001 user \
+    && python3 -m venv /opt/mujoco-venv \
+    && /opt/mujoco-venv/bin/pip install --no-cache-dir mujoco==3.12.0
+ENV MJ_PYTHON=/opt/mujoco-venv/bin/python
+USER 1001
 
 FROM ${MUJOCO_IMAGE} AS runtime
 

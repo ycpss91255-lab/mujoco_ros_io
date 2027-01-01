@@ -1,4 +1,5 @@
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../docker/env.sh"
 image="${1:?Specify the OutputHub ROS layer image}"
 out="$(realpath -m "${2:?Specify a new evidence directory}")"
 mode="${3:-full}"
@@ -18,8 +19,7 @@ cleanup() {
     exit "$result"
 }
 trap cleanup EXIT
-owner=owner=mujoco_ros_io-4
-docker build --label "$owner" --iidfile "$out/recorder-image" - <recorder.Dockerfile
+docker_build --iidfile "$out/recorder-image" - <recorder.Dockerfile
 recorder="$(cat "$out/recorder-image")"
 media=jrottenberg/ffmpeg@sha256:292a972c60356abd651d9a4f9c808c13e7473f65ad400b7eb99215f4e571931d
 viewer_image=ghcr.io/ycpss91255-lab/mujoco_web_viewer:0.1.0-rc2
@@ -29,13 +29,13 @@ sim_gpu=(--device "$sim_render" --group-add "$(stat -c %g "$sim_render")")
 viewer_gpu=(--device "$viewer_render" --group-add "$(stat -c %g "$viewer_render")")
 user=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
 ros=(-e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST)
-sim=$(docker run -d --init --ipc shareable --label "$owner" "${user[@]}" "${ros[@]}" "${sim_gpu[@]}" \
+sim=$(docker run -d --init --ipc shareable "${docker_labels[@]}" "${user[@]}" "${ros[@]}" "${sim_gpu[@]}" \
     -e MJ_WS_PORT=19074 -e "MJ_WS_RATE_HZ=${MJ_VIDEO_STREAM_HZ:-100}" \
     -e MJ_INTEGRATION_MODE=hook -e "MJ_INTEGRATION_VIDEO_MODE=$mode" \
     -v "$PWD:/probe:ro" -v "$out:/evidence" "$image" \
     mj-up scene /opt/mujoco/example/warehouse_pushback.yaml --driver /probe/warehouse.py)
 ids+=("$sim")
-peer=(--network "container:$sim" --ipc "container:$sim" --label "$owner")
+peer=(--network "container:$sim" --ipc "container:$sim" "${docker_labels[@]}")
 viewer=$(docker run -d "${peer[@]}" -e MJ_WS_HOST=127.0.0.1 -e MJ_WS_PORT=19074 \
     -e MJ_WS_AUTH_KEY= -e SERVE_PORT=tcp://127.0.0.1:19075 "$viewer_image")
 ids+=("$viewer")
@@ -48,11 +48,11 @@ driver=$(docker run -d "${peer[@]}" "${user[@]}" "${ros[@]}" -v "$PWD:/probe:ro"
 ids+=("$driver")
 test "$(docker wait "$browser")" = 0
 test "$(docker wait "$driver")" = 0
-docker run --rm --label "$owner" -v "$out:/video:ro" --entrypoint ffprobe "$media" \
+docker run --rm "${docker_labels[@]}" -v "$out:/video:ro" --entrypoint ffprobe "$media" \
     -v error -select_streams v:0 -count_frames -show_frames -show_streams -show_format \
     -show_entries stream=r_frame_rate,avg_frame_rate,nb_frames,nb_read_frames,duration:format=duration:frame=best_effort_timestamp_time \
     -of json /video/warehouse.webm >"$out/ffprobe.json"
-docker run --rm --label "$owner" -v "$out:/video:ro" "$media" \
+docker run --rm "${docker_labels[@]}" -v "$out:/video:ro" "$media" \
     -hide_banner -nostats -progress pipe:1 -i /video/warehouse.webm \
     -vf mpdecimate=hi=0:lo=0:frac=0,showinfo -fps_mode passthrough -f null - \
     >"$out/mpdecimate-progress.log" 2>"$out/mpdecimate.log"

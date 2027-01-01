@@ -1,4 +1,5 @@
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../docker/env.sh"
 mode="${1:?Specify hook or main}"
 image="${2:?Specify the ROS layer image}"
 output="$(realpath -m "${3:?Specify a new evidence directory}")"
@@ -9,11 +10,10 @@ if [[ -n "${MJ_INTEGRATION_SSH_CONFIG:-}" ]]; then
     ssh_options+=(-F "$(realpath -e "$MJ_INTEGRATION_SSH_CONFIG")")
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")"
-owner=owner=mujoco_ros_io-4
 observer=ros:jazzy
 mkdir "$output"
 uptime >"$output/host-load-start.log"
-common=(--label "$owner" --user "$(id -u):$(id -g)" -e HOME=/tmp
+common=("${docker_labels[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp
     --mount "type=bind,src=$PWD,dst=/probe,readonly")
 evidence=(--mount "type=bind,src=$output,dst=/evidence")
 matched=(-e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST)
@@ -49,14 +49,14 @@ cleanup() {
 trap cleanup EXIT
 
 remote_probe() {
-    tar -cf - observe.py isolate.sh remote-isolation.sh |
+    tar -C .. -cf - integration/{observe.py,isolate.sh,remote-isolation.sh} docker/env.sh |
         ssh "${ssh_options[@]}" "$remote" 'set -eu
             mkdir -p ~/mujoco_ros_io-4
             scratch=$(mktemp -d ~/mujoco_ros_io-4/isolation.XXXXXX)
             trap "rm -rf -- \"$scratch\"" EXIT
             tar -xf - -C "$scratch"
             printf "Probe host: %s\n" "$(hostname -s)"
-            bash "$scratch/remote-isolation.sh"'
+            bash "$scratch/integration/remote-isolation.sh"'
 }
 
 sim="$(start_sim "" "$output")"

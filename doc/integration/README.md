@@ -7,14 +7,16 @@ checkout 到 `MUJOCO_CHECKOUT`，並分別以 `hook` 及 `main` 作為 `VARIANT`
 
 ```bash
 TEST_TOOLS_IMAGE=ghcr.io/ycpss91255-lab/test-tools:v0.43.0-rc9
-docker build --label owner=mujoco_ros_io-4 --target stream \
+docker build --target stream \
   --label "org.opencontainers.image.revision=$(git -C "$MUJOCO_CHECKOUT" rev-parse HEAD)" \
   --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
   -t "mujoco-stream:$VARIANT" "$MUJOCO_CHECKOUT"
-docker build --label owner=mujoco_ros_io-4 --target runtime \
+docker build --target runtime \
   --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
   --build-arg "MUJOCO_IMAGE=mujoco-stream:$VARIANT" -t "mujoco-ros-io:$VARIANT" .
 ```
+
+本機整合腳本沿用 README 的 `MUJOCO_ROS_IO_DOCKER_LABELS`。遠端探針讀取遠端環境的設定。
 
 在模擬所在 NUC 執行。跨機探針需要從該 NUC 以非互動 SSH 連到第二台 NUC，且
 第二台需能執行 Docker。在兩台 NUC 之間登入時使用 `ssh -A` 轉送已載入金鑰的

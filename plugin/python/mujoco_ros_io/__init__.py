@@ -95,6 +95,7 @@ class _Plugin:
     def __init__(self, model, data, core):
         self._core = core
         self._hub = None
+        self._step_hook_requested = False
         self._bridge = None
         self._model = None
         self._configure(model, data)
@@ -201,6 +202,17 @@ class _Plugin:
         return {}
 
     def publish(self, model, data):
+        if self._bridge is None:
+            raise RuntimeError("ROS plugin is closed")
+        if not self._step_hook_requested:
+            raise RuntimeError("MuJoCo v0.1.0-rc3 or later must bind publish_step during attachment")
+
+    @property
+    def publish_step(self):
+        self._step_hook_requested = True
+        return self._publish_step
+
+    def _publish_step(self, model, data):
         if self._bridge is None:
             raise RuntimeError("ROS plugin is closed")
         if model is not self._model:

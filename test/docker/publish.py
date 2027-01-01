@@ -14,7 +14,7 @@ try:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         mujoco.mj_step(model, data)
-        plugin.publish(model, data)
+        plugin.publish_step(model, data)
         time.sleep(0.02)
 finally:
     plugin.close()

@@ -43,7 +43,7 @@ def simulate(state):
                 return
             sim.apply_io_commands()
             data.time += 0.02
-            sim.publisher.publish(model, data)
+            sim.publish_step(model, data)
             if abs(data.ctrl[0] - 8.0) < 1e-8 and abs(data.ctrl[1] - 8.0) < 1e-8:
                 (state / "applied").touch()
                 if (state / "matched").exists():

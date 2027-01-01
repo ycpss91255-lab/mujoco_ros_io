@@ -27,7 +27,7 @@ print("ready", flush=True)
 while True:
     plugin.get_joint_commands()
     mujoco.mj_step(model, data, nstep=5)
-    plugin.publish(model, data)
+    plugin.publish_step(model, data)
     hub.step(data.time)
     if any(data.ctrl):
         trial = round(data.ctrl[0] * 10)

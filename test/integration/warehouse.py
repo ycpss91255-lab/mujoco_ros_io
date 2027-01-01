@@ -49,7 +49,10 @@ class Warehouse(MjDriver):
     async def main(self):
         mode = os.environ["MJ_INTEGRATION_MODE"]
         rate = self.sim.config.rate
-        config = {"state_hz": rate, "output_hub_hz": rate if mode in ("hook", "smoke") else None}
+        config = {
+            "state_hz": 1 / self.sim.model.opt.timestep,
+            "output_hub_hz": rate if mode in ("hook", "smoke") else None,
+        }
         Path("/evidence/config.json").write_text(json.dumps(config) + "\n")
         if mode in ("main", "smoke"):
             return await super().main()

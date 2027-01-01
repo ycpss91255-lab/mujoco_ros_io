@@ -23,8 +23,8 @@ and confirms receipt of color images, depth images and laser scans in the wareho
 
 ## ROS plugin and simulator
 
-The runtime image and CI source checkout use MuJoCo v0.1.0-rc3 at
-`2b08efb44799609b45f23c20394ea2a0fffd4fa4`. The plugin requires the
+The runtime image and CI source checkout use MuJoCo v0.1.0-rc4 at
+`bf74085cf0b17e3190d15b82fee1eae9b69b6ec3`. The plugin requires the
 `publish_step(model, data)` hook added in MuJoCo #113. For each model,
 `attach_io` binds the step hook and clears it on teardown. `Simulation.advance()`
 applies commands before `mj_step`, increments the physics counter, then
@@ -46,7 +46,7 @@ with `(model, data, config)`. A hook may return `None`. If the publisher provide
 `close()`, `attach_io` registers it for cleanup. `OutputHub`
 dispatches sensor frames to registered subscribers.
 
-In MuJoCo v0.1.0-rc3,
+In MuJoCo v0.1.0-rc4,
 `MJ_ROS=1` is an error and an unset `MJ_IO_PLUGIN` disables I/O plugins.
 The layer selects `MJ_IO_PLUGIN=mujoco_ros_io:setup` and its entrypoint
 loads Jazzy. MuJoCo reads joint state from `mj_devkit.joint_state` and

@@ -16,6 +16,24 @@ def test_warehouse_prepare(monkeypatch, prepared):
         assert Warehouse(scene)._prepare(cleanup) is prepared
 
 
+def test_warehouse_prepare_smoke(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "integration"))
+    from warehouse import Warehouse
+
+    scene = Path(mj_devkit.__file__).resolve().parents[2] / "example/warehouse_pushback.yaml"
+    monkeypatch.setenv("MJ_INTEGRATION_MODE", "smoke")
+
+    result = object()
+
+    def prepare(self, cleanup):
+        assert self.MODEL == scene
+        return result
+
+    monkeypatch.setattr(mj_devkit.MjDriver, "_prepare", prepare)
+    with ExitStack() as cleanup:
+        assert Warehouse(scene)._prepare(cleanup) is result
+
+
 def test_warehouse_rates(monkeypatch, tmp_path):
     import asyncio
     import json

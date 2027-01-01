@@ -32,7 +32,7 @@ docker run --rm --network "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc3 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
+Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc4 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
 
 使用範本時，先執行 `just image base`，再執行 `just docker build -t runtime`。執行 `just image smoke` 可驗證兩種基底映像。
 
@@ -44,7 +44,9 @@ smoke 腳本接受三個選用的環境變數。未設定或空值時使用預�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 兩個 runtime 標籤使用 `local/team`，暫時基底使用 `local/team-noble`。預設為 `mujoco-ros-io` 與 `mujoco-noble`。請提供不含標籤或 digest 的小寫 repository 路徑。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 每個以空白分隔的 `key=value` 在每次 build 與 run 加上一個 `--label`。key 不可為空。預設不加 label。 |
 
-MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `0`。兩個容器只須共用網路命名空間，可使用不同 UID 和獨立的 IPC 命名空間。用戶端啟動 ROS 前，請依上例掛載相同的 XML 並設定環境變數。請將模擬器的 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 改成 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`，並讓用戶端使用相同網域與探索範圍。舊變數已無效。`SUBNET` 使用 ROS 原生探索並保留 `ROS_STATIC_PEERS`。預設的 `LOCALHOST` 若收到非空的 `ROS_STATIC_PEERS`，會拒絕啟動。
+mjviz 的兩個監聽器預設只監聽 IPv4 回送介面。錄影用的檢視器與模擬器共用網路命名空間。若檢視器透過發布的連接埠或從其他網路命名空間連線，請在模擬器中將 `MJ_WS_BIND` 設為可達的 IPv4 位址，或在可信任的網路中使用 `MJ_WS_BIND=all`。
+
+MuJoCo rc4 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `0`。兩個容器只須共用網路命名空間，可使用不同 UID 和獨立的 IPC 命名空間。用戶端啟動 ROS 前，請依上例掛載相同的 XML 並設定環境變數。請將模擬器的 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 改成 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`，並讓用戶端使用相同網域與探索範圍。舊變數已無效。`SUBNET` 使用 ROS 原生探索並保留 `ROS_STATIC_PEERS`。預設的 `LOCALHOST` 若收到非空的 `ROS_STATIC_PEERS`，會拒絕啟動。
 
 進入點會印出探索範圍、網域和設定檔路徑。`docker exec` 啟動的互動式 shell 也會載入這些設定。`LOCALHOST` 下雙方內部使用 `SYSTEM_DEFAULT`，讓探索與資料傳輸只走 loopback UDPv4，避免 Jazzy 的 `rmw_fastrtps_cpp` 加入共享記憶體。內建 XML 將 `maxInitialPeersRange` 設為 32。host 網路會與主機程序共用 loopback。
 
@@ -70,9 +72,9 @@ docker exec "$sim" /usr/local/lib/base/entrypoint.sh printenv ROS_AUTOMATIC_DISC
 | 發布 | `/<body>/points` | 3D LiDAR 點雲 |
 | 發布 | `/<site>/data` | IMU 資料 |
 
-IMU 姿態未知時，外掛會將 `orientation` 的四個分量都設為 0，並將 `orientation_covariance[0]` 設為 `-1`。
+MuJoCo rc4 只要同一個 site 有加速度計和陀螺儀，即使沒有姿態四元數也會提供 IMU 資料。IMU 姿態未知時，外掛會將 `orientation` 的四個分量都設為 0，並將 `orientation_covariance[0]` 設為 `-1`。
 
-外掛需要 MuJoCo v0.1.0-rc3 的 `publish_step(model, data)`。串流與無介面模式都在每次 `mj_step` 前套用指令，步後以 `data.time` 為時間戳各發布一次 `/clock` 和 `/joint_states`，補跑的每一步也一樣。`MJ_WS_RATE_HZ` 控制串流影格與 `OutputHub` 感測器輸出。主機若未在掛載時取得 `publish_step`，首次呼叫 `publish()` 時外掛會回報錯誤。驅動程式可在步與步之間重設或修改模擬時間。
+外掛需要 MuJoCo v0.1.0-rc3 引入的 `publish_step(model, data)`。串流與無介面模式都在每次 `mj_step` 前套用指令，步後以 `data.time` 為時間戳各發布一次 `/clock` 和 `/joint_states`，補跑的每一步也一樣。`MJ_WS_RATE_HZ` 控制串流影格與 `OutputHub` 感測器輸出。主機若未在掛載時取得 `publish_step`，首次呼叫 `publish()` 時外掛會回報錯誤。驅動程式可在步與步之間重設或修改模擬時間。
 
 補步時，`/clock` 和 `/joint_states` 會在短時間內連續發布。當物理頻率為 500 Hz、訂閱端 QoS 歷史深度為 10 時，每個主題只能保留 20 ms 的訊息，即使使用 `RELIABLE` 也可能漏收。若需要每一步的資料，請依兩次讀取之間的最長間隔加深訂閱佇列。倉庫測試中，深度 10 約漏收 10%，深度 1024 則收到每一步。
 
@@ -80,7 +82,7 @@ IMU 姿態未知時，外掛會將 `orientation` 的四個分量都設為 0，�
 
 將 `MJ_ROS_ARGS` 傳給模擬器。下列範例各自獨立。外掛用 `shlex.split` 處理引號，以第一個 `__ns` 解析相對名稱。每個鍵先套用最後一個 `-p`，再套用第一個符合的 `-r`。用 `__node` 或 `__name` 重新命名唯一的節點。核心主題可明確重新映射。重新映射 `/tf` 或 `/tf_static` 不會建立發布端。六個核心名稱即使未使用也會保留。最終主題重複時，外掛會指出兩個來源並停止啟動。
 
-相機和 IMU 的覆寫值須為絕對主題。下例的影像覆寫也會將校正資訊移至 `/front/camera_info`。LiDAR 須加上 `.scan` 或 `.points`，單寫 `topics.robot_chassis` 無效。原始倉庫場景的 IMU 站點缺少必要的 `framequat`，因此不發布 IMU 資料。
+相機和 IMU 的覆寫值須為絕對主題。下例的影像覆寫也會將校正資訊移至 `/front/camera_info`。LiDAR 須加上 `.scan` 或 `.points`，單寫 `topics.robot_chassis` 無效。原始倉庫場景的 IMU 站點沒有 `framequat`，因此 `/robot_imu/data` 將姿態標為未知。
 
 ```sh
 export MJ_ROS_ARGS='--ros-args -r __ns:=/robot1'

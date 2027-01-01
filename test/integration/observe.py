@@ -66,6 +66,15 @@ def measure(node, args):
         stamp = nanos(message.clock if name == "/clock" else message.header.stamp)
         if name == "/clock":
             latest_clock = stamp
+        if name != "/clock" and not samples[name]:
+            print(f"{name} frame_id={message.header.frame_id!r}")
+        if isinstance(message, Imu):
+            q = message.orientation
+            orientation = (q.x, q.y, q.z, q.w)
+            if not samples[name]:
+                print(f"IMU {orientation=} orientation_covariance[0]={message.orientation_covariance[0]}")
+            assert orientation == (0, 0, 0, 0), orientation
+            assert message.orientation_covariance[0] == -1, message.orientation_covariance
         samples[name].append((time.monotonic() - start, info["source_timestamp"],
                               received, stamp, latest_clock))
 

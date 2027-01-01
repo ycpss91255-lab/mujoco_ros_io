@@ -44,7 +44,8 @@ ROS 訂閱回呼的 wall time。模擬時間偏差是訊息 header stamp 減去�
 同一輪 `publish_io` 先發佈感測器，接著發佈時鐘。若感測器回呼先收到訊息，
 最近的時鐘仍可能來自上一輪，因此偏差可接近一個 stream 週期。
 
-測試在 warehouse 場景的暫存副本中新增 IMU 的 frame quaternion 和三個測試用 actuator。
+煙霧測試直接載入原始 warehouse 場景。控制測試只在暫存副本中新增三個測試用 actuator。
+原始 IMU 沒有 framequat，測試會檢查 `/robot_imu/data` 的姿態四元數全為零且 `orientation_covariance[0]` 為 `-1`。
 控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬器與同機探針共用 host network，
 各自使用獨立 IPC、不同 UID，並載入相同的 loopback UDPv4 設定檔。
 測試將模擬器網域固定為 73（一般預設為 0）。同機 domain 0/LOCALHOST 及另一台 NUC 的 domain 73、0/SUBNET 探針都要成功隔離。

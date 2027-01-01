@@ -351,11 +351,9 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
     pytest.param({}, id="missing"),
 ])
 def test_imu_without_orientation(monkeypatch, peer, orientation_fields):
-    from mj_devkit import output
     from sensor_msgs.msg import Imu
 
     monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
-    monkeypatch.setitem(output._NORMALIZERS, "imu", lambda reading: reading)
     model = mujoco.MjModel.from_xml_string("<mujoco/>")
     hub = OutputHub((
         ("imu", "imu", lambda: {

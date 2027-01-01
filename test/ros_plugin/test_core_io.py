@@ -60,6 +60,7 @@ def test_core_interval_and_reconfigure(bridge):
     plugin, model, data = setup(MappingProxyType({"core_io": options}))
     worker = bridge.return_value
     for index in range(1, 5):
+        assert plugin.get_joint_commands() == {}
         plugin.publish(model, data)
         assert worker.commands.call_count == index
         assert worker.publish_state.call_count == index // 2

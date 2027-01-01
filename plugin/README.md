@@ -9,3 +9,7 @@ Jazzy 的 `setup.bash` 可能填入 `SUBNET`，且程序環境只保留值。插
 使用 `bash test/ros_plugin/run_isolation.sh SIMULATOR WORK PYTHON MUJOCO_CHECKOUT` 驗證 Jazzy 正常啟動環境。測試可再接一個遠端執行命令，透過標準輸入傳入 Python 探針。該命令須在另一台主機的 `ros:jazzy` 容器以 host network 啟動，source Jazzy 環境、設定 domain 73，再執行 `python3 - remote`。
 
 倉庫底盤每步依 `/cmd_vel` 更新輪速。啟動時尚未收到指令，或指令已達 0.5 秒模擬時間的逾時，兩輪控制值會寫為零。同一步收到的輪子 `/joint_command` 優先套用。下一步會再次依 `/cmd_vel` 更新輪速。
+
+串流與 headless 都由 MuJoCo 在每次 `mj_step` 前呼叫 `get_joint_commands()`。插件依致動器索引合併兩個主題的指令，每個目標只寫入一次，並回傳空字典，讓 MuJoCo 略過後續換算。底盤沿用插件的辨識方式，無須設定 `robot.chassis`。`publish()` 只發布狀態。
+
+這些指令使用致動器的控制值。插件支援符合增益條件的濾波位置驅動，且不依齒輪比再次縮放控制值。MuJoCo 的關節與模式對應表無法區分同一關節上同模式的不同致動器，也不涵蓋濾波位置驅動。

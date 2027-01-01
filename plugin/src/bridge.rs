@@ -206,6 +206,7 @@ impl Bridge {
             .name("mujoco_ros_io".into())
             .spawn(move || {
                 let mut next_joint_warning = Instant::now();
+                let mut next_twist_warning = Instant::now();
                 while !worker_stop.load(Ordering::Acquire) && context.is_valid() {
                     worker_node.lock().unwrap().spin_once(Duration::ZERO);
                     let mut incoming = worker_pending.lock().unwrap();
@@ -224,6 +225,9 @@ impl Bridge {
                         while let Some(Some(message)) = stream.next().now_or_never() {
                             if message.linear.x.is_finite() && message.angular.z.is_finite() {
                                 incoming.twist = Some((message.linear.x, message.angular.z));
+                            } else if Instant::now() >= next_twist_warning {
+                                r2r::log_warn!("mujoco_ros_io", "ignoring non-finite /cmd_vel");
+                                next_twist_warning = Instant::now() + Duration::from_secs(1);
                             }
                         }
                     }

@@ -188,18 +188,24 @@ class _Plugin:
                 pose = body.xpos.tolist(), body.xmat.tolist()
         self._bridge.publish_frame(frame.name, frame.kind, frame.stamp, frame.data, pose)
 
+    def get_joint_commands(self):
+        if self._bridge is None:
+            raise RuntimeError("ROS plugin is closed")
+        controls, wheels = self._bridge.commands(self._data.time, self._half_track)
+        targets = dict(controls)
+        if wheels is not None:
+            for (index, low, high), value in zip(self._wheels, wheels):
+                targets.setdefault(index, min(high, max(low, value)))
+        for index, value in targets.items():
+            self._data.ctrl[index] = value
+        return {}
+
     def publish(self, model, data):
         if self._bridge is None:
             raise RuntimeError("ROS plugin is closed")
         if model is not self._model:
             self._configure(model, data)
         self._data = data
-        controls, wheels = self._bridge.commands(data.time, self._half_track)
-        if wheels is not None:
-            for (index, low, high), value in zip(self._wheels, wheels):
-                data.ctrl[index] = min(high, max(low, value))
-        for index, value in controls:
-            data.ctrl[index] = value
         self._publish_count += 1
         if self._publish_count % self._core.publish_every_n_steps:
             return

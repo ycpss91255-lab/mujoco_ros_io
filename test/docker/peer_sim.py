@@ -25,9 +25,10 @@ plugin.register_output(hub)
 moved = set()
 print("ready", flush=True)
 while True:
+    plugin.get_joint_commands()
+    mujoco.mj_step(model, data, nstep=5)
     plugin.publish(model, data)
     hub.step(data.time)
-    mujoco.mj_step(model, data, nstep=5)
     if any(data.ctrl):
         trial = round(data.ctrl[0] * 10)
         assert all(abs(data.ctrl - trial / 10) < 1e-8), data.ctrl

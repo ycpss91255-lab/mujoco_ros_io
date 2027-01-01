@@ -43,6 +43,8 @@ smoke 脚本接受三个可选的环境变量。未设置或为空时使用默�
 
 MuJoCo rc2 会拒绝 `MJ_ROS=1`。请勿设置 `MJ_ROS`。 入口脚本加载 Jazzy 并设置隔离。MuJoCo 通过 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 加载插件。ROS 发现范围默认为 `LOCALHOST`，域默认为 `73`。使用 Fast DDS 时，客户端容器的 UID 必须与仿真器相同。示例采用默认的 `MUJOCO_USER`（`1000:1000`）。如果修改 `MUJOCO_USER` 或通过 `--user` 启动仿真器，请同步调整客户端的 `--user`。若需启用子网发现，启动仿真器时加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，并让客户端在相同域中使用子网发现。
 
+实际发现范围为 `LOCALHOST` 时，镜像入口脚本会限制 Fast DDS 的 UDPv4 仅使用回环接口，并保留共享内存。外部节点即使设置 `ROS_STATIC_PEERS`，也无法订阅或发送命令。使用 host 网络时，同一主机的进程共享回环接口。若将 `FASTRTPS_DEFAULT_PROFILES_FILE` 设为非空路径，入口脚本会保留该设置。自定义配置若允许其他接口，即使使用 `LOCALHOST` 也可能对外开放话题与命令。`SUBNET` 不受此限制。
+
 ## 话题接口
 
 | 方向 | 话题 | 用途 |

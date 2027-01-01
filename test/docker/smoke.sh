@@ -43,11 +43,20 @@ for image in "$layer" "$plain_layer"; do
     echo "Checking linked libraries and isolation for $image"
     docker run --rm -i "${docker_labels[@]}" -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
+    docker run --rm -i "${docker_labels[@]}" -e FASTRTPS_DEFAULT_PROFILES_FILE= \
+        "$image" bash -s < test/docker/image.sh
     docker run --rm -i "${docker_labels[@]}" -e MJ_ROS_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
+    docker run --rm -i "${docker_labels[@]}" -e FASTRTPS_DEFAULT_PROFILES_FILE=/custom.xml \
+        -e EXPECTED_PROFILE=/custom.xml "$image" bash -s < test/docker/image.sh
 done
 
 docker pull ros:jazzy
+case "${MJ_SMOKE_HOST_PEERS:-0}" in
+    0) bash test/docker/static-peer.sh "$layer" 1 local-bridge ;;
+    1) bash test/docker/static-peer.sh "$layer" 1 local ;;
+    *) echo "MJ_SMOKE_HOST_PEERS must be 0 or 1" >&2; exit 2 ;;
+esac
 mkdir -m 777 "$work/sensors"
 bash test/docker/sensors.sh "$layer" "$work/sensors"
 model_args=()

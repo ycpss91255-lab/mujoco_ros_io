@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def smoke(tmp_path, **settings):
+def smoke(tmp_path, host_peers=False, **settings):
     docker = tmp_path / "docker"
     docker.write_text("""#!/usr/bin/env python3
 import json
@@ -23,12 +23,26 @@ with Path(__file__).with_name("calls").open("a") as log:
 if args[:2] == ["image", "inspect"]:
     print(Path("config/mujoco.sha").read_text().strip())
 elif args[:2] == ["run", "-d"]:
+    Path(__file__).with_name("expected").write_text(str(int("MJ_ROS_DISCOVERY_RANGE=SUBNET" in args)))
     print("sim")
+elif args[0] == "inspect":
+    print("true" if "Running" in args[2] else "sim")
+elif args[0] == "run" and "ros:jazzy" in args and args[-1] == "1":
+    state = Path(__file__).with_name("expected")
+    if "container:sim" in args:
+        state.write_text("1")
+    print("received", state.read_text(), state.read_text())
+elif args == ["logs", "sim"]:
+    print("ready")
+    if Path(__file__).with_name("expected").read_text() == "1":
+        print("moved 1")
 elif args == ["wait", "sim"]:
     print(0)
 """)
     docker.chmod(0o755)
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
+    if host_peers:
+        env["MJ_SMOKE_HOST_PEERS"] = "1"
     env.update({f"MUJOCO_ROS_IO_DOCKER_{key}": value for key, value in settings.items()})
     result = subprocess.run(["bash", "test/docker/smoke.sh"], cwd=ROOT, env=env,
                             capture_output=True, text=True)
@@ -46,7 +60,8 @@ def test_smoke_argv(tmp_path, builder, prefix, labels):
     builds = [args for args in calls if args[0] in ("build", "buildx")]
     runs = [args for args in calls if args[0] == "run"]
     assert len(builds) == 3
-    assert len(runs) == 10
+    assert not any("--network" in args and args[args.index("--network") + 1] == "host" for args in runs)
+    assert len(runs) == 24
     command = ["buildx", "build", "--builder", builder, "--load"] if builder else ["build"]
     for args in builds:
         assert args[:len(command)] == command
@@ -57,8 +72,8 @@ def test_smoke_argv(tmp_path, builder, prefix, labels):
     for args in builds + runs:
         assert [args[i + 1] for i, arg in enumerate(args) if arg == "--label"] == labels.split()
     assert "MUJOCO_IMAGE=" + ("smoke-noble" if builder else plain) in builds[2]
-    assert sum(layer in args for args in runs) == 4
-    assert sum(noble in args for args in runs) == 3
+    assert sum(layer in args for args in runs) == 11
+    assert sum(noble in args for args in runs) == 5
     assert calls[-1] == ["image", "rm", noble, plain, layer]
 
 
@@ -78,3 +93,11 @@ def test_no_fixed_issue_owner():
              ROOT / "doc/integration/README.md"]
     for path in files:
         assert not re.search(r"owner=mujoco_ros_io-\d+", path.read_text()), path
+
+
+def test_smoke_host_peers(tmp_path):
+    result, _ = smoke(tmp_path, host_peers=True)
+    assert result.returncode == 0, result.stderr
+    assert "host local LOCALHOST static clock=0/1" in result.stdout
+    assert "host local SUBNET static clock=1/1" in result.stdout
+    assert "host shared LOCALHOST auto clock=1/1" in result.stdout

@@ -12,14 +12,14 @@ from mj_devkit.scene import build_mjcf, load_scene
 
 class Warehouse(MjDriver):
     def _prepare(self, cleanup):
+        if os.environ.get("MJ_INTEGRATION_MODE") == "smoke":
+            return super()._prepare(cleanup)
         source = Path(self.MODEL)
         stage = cleanup.enter_context(TemporaryDirectory())
         scene = load_scene(source)
         entry = build_mjcf(scene, stage, [source.parent])
         xml = ET.parse(entry)
         root = xml.getroot()
-        ET.SubElement(root.find("sensor"), "framequat", name="integration_imu_orientation",
-                      objtype="site", objname="robot_imu")
         world = root.find("worldbody")
         actuators = root.find("actuator")
         for kind, key in (("position", "kp"), ("velocity", "kv"), ("motor", "gear")):

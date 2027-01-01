@@ -4,7 +4,8 @@
 
 ### Changed
 
-- Pin the runtime and CI source checkout to MuJoCo v0.1.0-rc3 at `2b08efb44799609b45f23c20394ea2a0fffd4fa4` (#36).
+- Pin the runtime and CI source checkout to MuJoCo v0.1.0-rc4 at `bf74085cf0b17e3190d15b82fee1eae9b69b6ec3` (#48).
+- Test the original warehouse IMU without injecting a frame quaternion. Both mjviz listeners now default to IPv4 loopback (#48).
 - Publish `/clock` and `/joint_states` after every physics step in streaming and headless modes. Catch-up bursts can overflow shallow subscriber queues even with `RELIABLE`. Increase the subscription history depth if you need every step. Sensor output stays on the OutputHub schedule (#36).
 
 ## [v0.1.0-rc3]

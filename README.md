@@ -32,7 +32,7 @@ docker run --rm --network "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-The Dockerfile pins the published MuJoCo v0.1.0-rc3 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
+The Dockerfile pins the published MuJoCo v0.1.0-rc4 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 
@@ -44,7 +44,9 @@ The smoke scripts accept three optional environment variables. Unset or empty va
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | Use `local/team` for both runtime tags and `local/team-noble` for the temporary base. Defaults are `mujoco-ros-io` and `mujoco-noble`. Supply a lowercase repository path without a tag or digest. |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | Add one `--label` per space-separated `key=value` pair to each build and run. Keys must be nonempty. No labels are added by default. |
 
-MuJoCo rc3 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `0`. The containers share a network namespace and use different UIDs with separate IPC namespaces. Before starting ROS on the peer, mount the same XML and set the environment variables as shown above. Replace `MJ_ROS_DISCOVERY_RANGE=SUBNET` with `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` on the simulator and configure clients for the same domain and range. The old variable is ignored. `SUBNET` uses native ROS discovery and preserves `ROS_STATIC_PEERS`. With the default `LOCALHOST`, a nonempty `ROS_STATIC_PEERS` stops startup.
+Both mjviz listeners default to IPv4 loopback. The recording viewer shares the simulator’s network namespace. For a viewer across a published port or another network namespace, set `MJ_WS_BIND` to a reachable IPv4 address in the simulator or use `MJ_WS_BIND=all` on a trusted network.
+
+MuJoCo rc4 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `0`. The containers share a network namespace and use different UIDs with separate IPC namespaces. Before starting ROS on the peer, mount the same XML and set the environment variables as shown above. Replace `MJ_ROS_DISCOVERY_RANGE=SUBNET` with `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` on the simulator and configure clients for the same domain and range. The old variable is ignored. `SUBNET` uses native ROS discovery and preserves `ROS_STATIC_PEERS`. With the default `LOCALHOST`, a nonempty `ROS_STATIC_PEERS` stops startup.
 
 The entrypoint reports the range, domain and profile. Interactive shells started with `docker exec` also load these settings. For `LOCALHOST`, both sides use `SYSTEM_DEFAULT` internally so Jazzy’s `rmw_fastrtps_cpp` leaves discovery and data transfer on loopback UDPv4 without adding shared memory. The bundled XML sets `maxInitialPeersRange` to 32. Host networking shares loopback with host processes.
 
@@ -70,9 +72,9 @@ docker exec "$sim" /usr/local/lib/base/entrypoint.sh printenv ROS_AUTOMATIC_DISC
 | Publish | `/<body>/points` | 3D LiDAR point cloud |
 | Publish | `/<site>/data` | IMU data |
 
-When IMU orientation is unknown, the plugin sets all four components of `orientation` to zero and `orientation_covariance[0]` to `-1`.
+With MuJoCo rc4, an accelerometer and a gyro on the same site provide IMU data even without a frame quaternion. When IMU orientation is unknown, the plugin sets all four components of `orientation` to zero and `orientation_covariance[0]` to `-1`.
 
-The plugin requires the MuJoCo v0.1.0-rc3 `publish_step(model, data)` hook. In streaming and headless runs, MuJoCo applies commands before each `mj_step`. The plugin then publishes `/clock` and `/joint_states` once with the resulting `data.time`, including every catch-up step. `MJ_WS_RATE_HZ` controls stream frames and sensor output through `OutputHub`. A host that never retrieves `publish_step` during attachment raises an error on the first `publish()`. Drivers may reset or change simulation time between steps.
+The plugin requires the `publish_step(model, data)` hook introduced in MuJoCo v0.1.0-rc3. In streaming and headless runs, MuJoCo applies commands before each `mj_step`. The plugin then publishes `/clock` and `/joint_states` once with the resulting `data.time`, including every catch-up step. `MJ_WS_RATE_HZ` controls stream frames and sensor output through `OutputHub`. A host that never retrieves `publish_step` during attachment raises an error on the first `publish()`. Drivers may reset or change simulation time between steps.
 
 Catch-up steps can publish bursts of `/clock` and `/joint_states`. At 500 Hz, a subscriber with a QoS history depth of 10 buffers only 20 ms per topic and can miss messages even with `RELIABLE`. If you need every step, increase the subscription depth to cover the longest delay between reads. In the warehouse test, depth 10 missed about 10% of messages and depth 1024 received every step.
 
@@ -80,7 +82,7 @@ Sensor topics follow `/<namespace>/<sensor>/<suffix>`. The namespace defaults to
 
 Set `MJ_ROS_ARGS` on the simulator. Each example stands alone. The plugin uses `shlex.split` for quoting. The first `__ns` sets the namespace for relative names. The last `-p` per key wins, then the first matching `-r` applies. Use `__node` or `__name` to rename the single node. Core topics accept explicit remaps. Remapping `/tf` or `/tf_static` creates no publishers. All six core names are reserved even when unused. If any final topics collide, startup fails and reports both sources.
 
-Camera and IMU overrides require absolute topics. The image override below also moves calibration to `/front/camera_info`. LiDAR requires the `.scan` or `.points` suffix. A bare `topics.robot_chassis` is invalid. The stock warehouse publishes no IMU data because the IMU site lacks the required `framequat`.
+Camera and IMU overrides require absolute topics. The image override below also moves calibration to `/front/camera_info`. LiDAR requires the `.scan` or `.points` suffix. A bare `topics.robot_chassis` is invalid. The stock warehouse publishes `/robot_imu/data` with unknown orientation because the IMU site lacks a `framequat`.
 
 ```sh
 export MJ_ROS_ARGS='--ros-args -r __ns:=/robot1'

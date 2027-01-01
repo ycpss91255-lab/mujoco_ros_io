@@ -9,7 +9,7 @@ MuJoCo シミュレーター向けの ROS 2 Jazzy I/O プラグインです。
 `v0.1.0-rc1` 以降は Linux AMD64 イメージを提供します。ビルドを固定するには、`<digest>` を GitHub リリースノートの `sha256:` に続く 64 桁の十六進数に置き換えてください。
 
 ```bash
-docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc3
+docker pull ghcr.io/ycpss91255-lab/mujoco_ros_io:v0.1.0-rc4
 docker pull 'ghcr.io/ycpss91255-lab/mujoco_ros_io@sha256:<digest>'
 ```
 

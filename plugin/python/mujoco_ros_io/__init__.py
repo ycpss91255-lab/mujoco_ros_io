@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 
@@ -44,7 +45,7 @@ def _mode(model, index):
     return 0
 
 
-def _actuators(model):
+def _actuators(model, names):
     targets = {}
     for index in range(model.nu):
         if model.actuator_trntype[index] not in _JOINT_TRANSMISSIONS:
@@ -53,7 +54,23 @@ def _actuators(model):
         if joint.type[0] in _SCALAR_JOINTS:
             name = joint.name or f"joint_{joint.id}"
             targets.setdefault(name, []).append((index, _mode(model, index)))
-    return targets
+
+    missing = []
+    unsupported = []
+    has_supported = False
+    for name in names:
+        if name not in targets:
+            missing.append(name)
+        elif not any(mode for _, mode in targets[name]):
+            unsupported.append(name)
+        else:
+            has_supported = True
+    logger = logging.getLogger(__name__)
+    if missing:
+        logger.warning("Joints without actuators: %s", ", ".join(missing))
+    if unsupported:
+        logger.warning("Joints with only unsupported actuator modes: %s", ", ".join(unsupported))
+    return targets if has_supported else {}
 
 
 def _chassis(model):
@@ -85,16 +102,16 @@ class _Plugin:
             self._bridge.close()
         wheels, self._half_track = _chassis(model)
         _configure_ros_environment(os.environ)
-        self._bridge = Bridge(bool(wheels), _actuators(model))
+        joints = [model.joint(index) for index in range(model.njnt)
+                  if model.jnt_type[index] in _SCALAR_JOINTS]
+        self._names = [joint.name or f"joint_{joint.id}" for joint in joints]
+        self._bridge = Bridge(bool(wheels), _actuators(model, self._names))
         self._chassis_camera = (
             wheels[0].name.removesuffix("left_wheel_drive") + "camera" if wheels else None
         )
         self._model = model
         self._data = data
         self._wheels = tuple((wheel.id, *map(float, wheel.ctrlrange)) for wheel in wheels)
-        joints = [model.joint(index) for index in range(model.njnt)
-                  if model.jnt_type[index] in _SCALAR_JOINTS]
-        self._names = [joint.name or f"joint_{joint.id}" for joint in joints]
         self._positions = [int(joint.qposadr[0]) for joint in joints]
         self._dofs = [int(joint.dofadr[0]) for joint in joints]
         if self._hub is not None:

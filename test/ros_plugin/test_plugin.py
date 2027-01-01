@@ -1,9 +1,11 @@
+import logging
 import os
 import subprocess
 import sys
 import time
 from contextlib import ExitStack
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import mujoco
 import numpy as np
@@ -204,6 +206,7 @@ def test_warehouse_twist_timeout(monkeypatch, peer, warehouse_model):
         assert data.ctrl == pytest.approx([0.0, 0.0])
 
         wait_for(peer, lambda: publisher.get_subscription_count() == 1, lambda: None)
+        wait_for(peer, lambda: peer.count_subscribers("/joint_command") == 1, lambda: None)
         def step():
             publisher.publish(twist)
             sim.publisher.publish(model, data)
@@ -307,6 +310,88 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
         assert imu.linear_acceleration.z == pytest.approx(9.81)
 
 
+def discovery_model(active):
+    motor = '<motor joint="drive"/>' if active else ""
+    return mujoco.MjModel.from_xml_string(f"""
+        <mujoco>
+          <worldbody>
+            <body><joint name="idle"/><geom size=".1"/></body>
+            <body><joint type="slide"/><geom size=".1"/></body>
+            <body><joint name="drive"/><geom size=".1"/></body>
+            <body><joint name="other"/><geom size=".1"/></body>
+            <body><joint name="ball" type="ball"/><geom size=".1"/></body>
+          </worldbody>
+          <actuator>
+            <general joint="drive" gainprm="2"/>
+            <general joint="other" gainprm="2"/>
+            {motor}
+          </actuator>
+        </mujoco>
+    """)
+
+
+def discovery_warnings(active):
+    unsupported = "other" if active else "drive, other"
+    return [
+        "Joints without actuators: idle, joint_1",
+        f"Joints with only unsupported actuator modes: {unsupported}",
+    ]
+
+
+@pytest.fixture
+def joint_log(monkeypatch, caplog):
+    logger = logging.getLogger("mujoco_ros_io")
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    return caplog
+
+
+def test_joint_discovery_on_reload(monkeypatch, joint_log):
+    import mujoco_ros_io
+
+    bridge = Mock()
+    bridge.return_value.commands.return_value = ([], None)
+    monkeypatch.setattr(mujoco_ros_io, "Bridge", bridge)
+    plugin = None
+    for active in (False, True, False):
+        joint_log.clear()
+        model = discovery_model(active)
+        data = mujoco.MjData(model)
+        if plugin is None:
+            plugin = mujoco_ros_io.setup(model, data, None)
+        plugin.publish(model, data)
+        plugin.publish(model, data)
+        assert bool(bridge.call_args.args[1]) == active
+        assert joint_log.messages == discovery_warnings(active)
+
+
+def test_joint_discovery_graph(peer, joint_log):
+    from mujoco_ros_io import setup
+
+    states = []
+    peer.create_subscription(JointState, "/joint_states", states.append, 1)
+    model = discovery_model(False)
+    data = mujoco.MjData(model)
+    plugin = setup(model, data, None)
+    try:
+        for generation, active in enumerate((False, True, False)):
+            if generation:
+                model = discovery_model(active)
+                data = mujoco.MjData(model)
+                data.qpos[0] = generation
+                plugin.publish(model, data)
+            assert joint_log.messages == discovery_warnings(active)
+            wait_for(peer, lambda: states and states[-1].position[0] == generation,
+                     lambda: plugin.publish(model, data))
+            assert states[-1].name == ["idle", "joint_1", "drive", "other"]
+            wait_for(peer, lambda: peer.count_subscribers("/joint_command") == int(active),
+                     lambda: None)
+            assert joint_log.messages == discovery_warnings(active)
+            joint_log.clear()
+    finally:
+        plugin.close()
+
+
 def test_close_releases_graph_and_reload_replaces_node(peer):
     from mujoco_ros_io import setup
 
@@ -321,6 +406,7 @@ def test_close_releases_graph_and_reload_replaces_node(peer):
 
     try:
         wait_for(peer, lambda: ready(1), lambda: None)
+        assert peer.count_subscribers("/joint_command") == 0
         replacement = mujoco.MjModel.from_xml_string("<mujoco/>")
         plugin.publish(replacement, mujoco.MjData(replacement))
         wait_for(peer, lambda: ready(1), lambda: None)

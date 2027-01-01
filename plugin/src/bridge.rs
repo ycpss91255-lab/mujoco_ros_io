@@ -170,9 +170,14 @@ impl Bridge {
         let joints = node
             .create_publisher("/joint_states", qos.clone())
             .map_err(ros_error)?;
-        let mut joint_command = node
-            .subscribe::<JointState>("/joint_command", qos.clone().keep_last(32))
-            .map_err(ros_error)?;
+        let mut joint_command = if targets.is_empty() {
+            None
+        } else {
+            Some(
+                node.subscribe::<JointState>("/joint_command", qos.clone().keep_last(32))
+                    .map_err(ros_error)?,
+            )
+        };
         let mut cmd_vel = if chassis {
             Some(
                 node.subscribe::<Twist>("/cmd_vel", qos)
@@ -194,14 +199,16 @@ impl Bridge {
                 while !worker_stop.load(Ordering::Acquire) && context.is_valid() {
                     worker_node.lock().unwrap().spin_once(Duration::ZERO);
                     let mut incoming = worker_pending.lock().unwrap();
-                    while let Some(Some(message)) = joint_command.next().now_or_never() {
-                        incoming.queue_joints(&message, &targets, |message| {
-                            let now = Instant::now();
-                            if now >= next_joint_warning {
-                                r2r::log_warn!("mujoco_ros_io", "{message}");
-                                next_joint_warning = now + Duration::from_secs(1);
-                            }
-                        });
+                    if let Some(stream) = &mut joint_command {
+                        while let Some(Some(message)) = stream.next().now_or_never() {
+                            incoming.queue_joints(&message, &targets, |message| {
+                                let now = Instant::now();
+                                if now >= next_joint_warning {
+                                    r2r::log_warn!("mujoco_ros_io", "{message}");
+                                    next_joint_warning = now + Duration::from_secs(1);
+                                }
+                            });
+                        }
                     }
                     if let Some(stream) = &mut cmd_vel {
                         while let Some(Some(message)) = stream.next().now_or_never() {

@@ -29,7 +29,7 @@ elif args[0] == "inspect":
     print("true" if "Running" in args[2] else "sim")
 elif args[0] == "run" and "ros:jazzy" in args and args[-1] == "1":
     state = Path(__file__).with_name("expected")
-    if "container:sim" in args:
+    if "ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT" in args:
         state.write_text("1")
     print("received", state.read_text(), state.read_text())
 elif args == ["logs", "sim"]:
@@ -61,7 +61,13 @@ def test_smoke_argv(tmp_path, builder, prefix, labels):
     runs = [args for args in calls if args[0] == "run"]
     assert len(builds) == 3
     assert not any("--network" in args and args[args.index("--network") + 1] == "host" for args in runs)
-    assert len(runs) == 24
+    assert len(runs) == 25
+    for args in runs:
+        assert "--ipc" not in args
+        if "ros:jazzy" in args and "container:sim" in args:
+            assert args[args.index("--user") + 1].split(":")[0] not in ("1000", "1001")
+            assert "ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT" in args
+            assert "FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml" in args
     command = ["buildx", "build", "--builder", builder, "--load"] if builder else ["build"]
     for args in builds:
         assert args[:len(command)] == command
@@ -101,3 +107,14 @@ def test_smoke_host_peers(tmp_path):
     assert "host local LOCALHOST static clock=0/1" in result.stdout
     assert "host local SUBNET static clock=1/1" in result.stdout
     assert "host shared LOCALHOST auto clock=1/1" in result.stdout
+
+
+def test_localhost_transport():
+    import xml.etree.ElementTree as ET
+
+    profile = ET.parse(ROOT / "config/fastdds-localhost.xml")
+    rtps = profile.find("participant[@is_default_profile='true']/rtps")
+    assert rtps.findtext("useBuiltinTransports") == "false"
+    transports = {item.findtext("transport_id"): item.findtext("type")
+                  for item in profile.findall("transport_descriptors/transport_descriptor")}
+    assert [transports[item.text] for item in rtps.findall("userTransports/transport_id")] == ["UDPv4"]

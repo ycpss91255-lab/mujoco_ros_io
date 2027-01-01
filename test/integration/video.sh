@@ -27,15 +27,16 @@ sim_render="${MJ_VIDEO_SIM_RENDER_NODE:-/dev/dri/renderD128}"
 viewer_render="${MJ_VIDEO_VIEWER_RENDER_NODE:-/dev/dri/renderD128}"
 sim_gpu=(--device "$sim_render" --group-add "$(stat -c %g "$sim_render")")
 viewer_gpu=(--device "$viewer_render" --group-add "$(stat -c %g "$viewer_render")")
-user=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
-ros=(-e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST)
-sim=$(docker run -d --init --ipc shareable "${docker_labels[@]}" "${user[@]}" "${ros[@]}" "${sim_gpu[@]}" \
+sim_user="$(bind_user)"
+user=(--user "$sim_user" -e HOME=/tmp)
+ros=(-e ROS_DOMAIN_ID=73)
+sim=$(docker run -d --init "${docker_labels[@]}" "${user[@]}" "${ros[@]}" "${sim_gpu[@]}" \
     -e MJ_WS_PORT=19074 -e "MJ_WS_RATE_HZ=${MJ_VIDEO_STREAM_HZ:-100}" \
     -e MJ_INTEGRATION_MODE=hook -e "MJ_INTEGRATION_VIDEO_MODE=$mode" \
     -v "$PWD:/probe:ro" -v "$out:/evidence" "$image" \
     mj-up scene /opt/mujoco/example/warehouse_pushback.yaml --driver /probe/warehouse.py)
 ids+=("$sim")
-peer=(--network "container:$sim" --ipc "container:$sim" "${docker_labels[@]}")
+peer=(--network "container:$sim" "${docker_labels[@]}")
 viewer=$(docker run -d "${peer[@]}" -e MJ_WS_HOST=127.0.0.1 -e MJ_WS_PORT=19074 \
     -e MJ_WS_AUTH_KEY= -e SERVE_PORT=tcp://127.0.0.1:19075 "$viewer_image")
 ids+=("$viewer")
@@ -43,7 +44,8 @@ browser=$(docker run -d "${peer[@]}" --init "${viewer_gpu[@]}" \
     -v "$PWD/record_viewer.py:/record.py:ro" -v "$out:/video" \
     "$recorder" python /record.py http://127.0.0.1:19075/ /video)
 ids+=("$browser")
-driver=$(docker run -d "${peer[@]}" "${user[@]}" "${ros[@]}" -v "$PWD:/probe:ro" -v "$out:/evidence" ros:jazzy \
+peer_user="$(peer_uid "$sim_user"):${sim_user#*:}"
+driver=$(docker run -d "${peer[@]}" --user "$peer_user" -e HOME=/tmp "${localhost_profile[@]}" "${ros[@]}" -v "$PWD:/probe:ro" -v "$out:/evidence" ros:jazzy \
     timeout 110s python3 /probe/commands.py video /evidence)
 ids+=("$driver")
 test "$(docker wait "$browser")" = 0

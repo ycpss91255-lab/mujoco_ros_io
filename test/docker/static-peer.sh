@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 image="${1:?runtime image}"
 trials="${2:-1}"
 [[ "$trials" =~ ^[1-9][0-9]*$ && "$trials" -le 200 ]]
-common=("${docker_labels[@]}" --user 1000:1000 -e HOME=/tmp -e ROS_DOMAIN_ID=73)
+common=("${docker_labels[@]}" -e HOME=/tmp -e ROS_DOMAIN_ID=73)
 sim=
 network="${PEER_NETWORK:-peer-$$}"
 cleanup() {
@@ -36,7 +36,7 @@ run_case() {
         options+=(-e MJ_ROS_DISCOVERY_RANGE=SUBNET)
         expected=$trials
     fi
-    sim="$(docker run -d "${common[@]}" --network "$sim_net" --ipc shareable "${options[@]}" \
+    sim="$(docker run -d --user 1000:1000 "${common[@]}" --network "$sim_net" "${options[@]}" \
         "$image" bash -ec '
             export PYTHONPATH="/opt/mujoco/framework:/opt/mujoco${PYTHONPATH:+:$PYTHONPATH}"
             exec "${MJ_PYTHON:-python3}" -c "$1"
@@ -50,7 +50,7 @@ run_case() {
     if [[ "$location" == shared ]]; then
         peer_net="container:$sim"
         if [[ "$mode" == host ]]; then peer_net=host; fi
-        peer=(--ipc "container:$sim" -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST)
+        peer=("${localhost_profile[@]}")
         expected=$trials
     elif [[ "$location" == remote ]]; then
         client=(docker --context "$PEER_CONTEXT")
@@ -71,7 +71,7 @@ run_case() {
         peer+=(-e "ROS_STATIC_PEERS=$target")
     fi
     local log clock imu moved sim_log
-    log="$("${client[@]}" run --rm -i "${common[@]}" --network "$peer_net" "${peer[@]}" \
+    log="$("${client[@]}" run --rm -i --user 1002:1002 "${common[@]}" --network "$peer_net" "${peer[@]}" \
         ros:jazzy bash -ec 'cat >/tmp/peer.py; for ((i=1;i<=$1;i++)); do python3 /tmp/peer.py "$i"; done' \
         bash "$trials" < test/docker/peer.py)"
     read -r clock imu < <(awk -v trials="$trials" '

@@ -1,3 +1,4 @@
+import os
 import time
 
 import mujoco
@@ -19,6 +20,9 @@ model = mujoco.MjModel.from_xml_string("""
 """)
 data = mujoco.MjData(model)
 plugin = setup(model, data, None)
+if os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE"):
+    shm = [name for name in os.listdir("/dev/shm") if "fastrtps" in name]
+    assert not shm, shm
 imu = dict(orientation=[1., 0., 0., 0.], ang_vel=[0., 0., 0.], lin_acc=[0., 0., 9.81])
 hub = OutputHub((("imu", "imu", lambda: imu),), lambda: None)
 plugin.register_output(hub)

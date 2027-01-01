@@ -14,12 +14,13 @@ if [[ -n "${MJ_INTEGRATION_SSH_CONFIG:-}" ]]; then
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")"
 observer=ros:jazzy
-mkdir "$output"
+sim_user="$(bind_user)"
+mkdir -m 770 "$output"
 uptime >"$output/host-load-start.log"
-common=("${docker_labels[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp
+common=("${docker_labels[@]}" -e HOME=/tmp
     --mount "type=bind,src=$PWD,dst=/probe,readonly")
 evidence=(--mount "type=bind,src=$output,dst=/evidence")
-matched=(-e ROS_DOMAIN_ID=73 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST)
+matched=(-e ROS_DOMAIN_ID=73)
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 gpu=()
 if [[ -d /dev/dri ]]; then
@@ -29,7 +30,7 @@ sim=
 control=
 start_sim() {
     local discovery=$1 directory=$2
-    docker run -d --init --network host --ipc host "${common[@]}" "${gpu[@]}" \
+    docker run -d --user "$sim_user" --init --network host "${common[@]}" "${gpu[@]}" \
         --mount "type=bind,src=$directory,dst=/evidence" \
         -e MJ_INTEGRATION_VIDEO_MODE -e "MJ_ROS_DISCOVERY_RANGE=$discovery" \
         -e "MJ_WS_RATE_HZ=$rate" -e "MJ_WS_PORT=$port" -e "MJ_INTEGRATION_MODE=$mode" \
@@ -54,7 +55,8 @@ trap cleanup EXIT
 source ./remote-probe.sh
 
 sim="$(start_sim "" "$output")"
-peer=(--network host --ipc host)
+peer_user="$(peer_uid "$sim_user"):${sim_user#*:}"
+peer=(--network host --user "$peer_user" "${localhost_profile[@]}")
 printf '%s\n' "$port" >"$output/sim-port"
 docker run --rm "${common[@]}" "${peer[@]}" "${evidence[@]}" "${matched[@]}" "$observer" \
     python3 /probe/observe.py "$mode" --output /evidence --minimum-fraction 0.9
@@ -62,7 +64,7 @@ uptime >"$output/host-load-after-measurement.log"
 docker run --rm "${common[@]}" "${peer[@]}" "${evidence[@]}" "${matched[@]}" "$observer" bash /probe/topics.sh "$mode"
 
 if [[ "$mode" == hook ]]; then
-    docker run --rm "${common[@]}" "${peer[@]}" -e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
+    docker run --rm "${common[@]}" "${peer[@]}" -e ROS_DOMAIN_ID=0 \
         "$observer" bash /probe/isolate.sh 0 >"$output/isolation-same-nuc.log"
     remote_probe 73 isolate "$output" "$output/isolation-other-nuc.log"
     remote_probe 0 isolate "$output" "$output/isolation-other-nuc-0.log"

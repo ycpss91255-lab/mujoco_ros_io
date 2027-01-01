@@ -10,6 +10,6 @@ Jazzy 的 `setup.bash` 可能填入 `SUBNET`，且程序環境只保留值。插
 
 倉庫底盤每步依 `/cmd_vel` 更新輪速。啟動時尚未收到指令，或指令已達 0.5 秒模擬時間的逾時，兩輪控制值會寫為零。同一步收到的輪子 `/joint_command` 優先套用。下一步會再次依 `/cmd_vel` 更新輪速。
 
-串流與 headless 都由 MuJoCo 在每次 `mj_step` 前呼叫 `get_joint_commands()`。插件依致動器索引合併兩個主題的指令，每個目標只寫入一次，並回傳空字典，讓 MuJoCo 略過後續換算。底盤沿用插件的辨識方式，無須設定 `robot.chassis`。`publish()` 只發布狀態。
+串流與 headless 都由 MuJoCo 在每次 `mj_step` 前呼叫 `get_joint_commands()`。插件依致動器索引合併兩個主題的指令，每個目標只寫入一次，並回傳空字典，讓 MuJoCo 略過後續換算。底盤沿用插件的辨識方式，無須設定 `robot.chassis`。每次物理步結束後，MuJoCo v0.1.0-rc3 透過 `publish_step(model, data)` 發布 `/clock` 和 `/joint_states`。感測器由 `OutputHub` 排程。`publish()` 會檢查主機是否已取得 `publish_step`。
 
 這些指令使用致動器的控制值。插件支援符合增益條件的濾波位置驅動，且不依齒輪比再次縮放控制值。MuJoCo 的關節與模式對應表無法區分同一關節上同模式的不同致動器，也不涵蓋濾波位置驅動。

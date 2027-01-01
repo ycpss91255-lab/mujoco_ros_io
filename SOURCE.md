@@ -23,6 +23,17 @@ and confirms receipt of color images, depth images and laser scans in the wareho
 
 ## ROS plugin and simulator
 
+The runtime image and CI source checkout use MuJoCo v0.1.0-rc3 at
+`2b08efb44799609b45f23c20394ea2a0fffd4fa4`. The plugin requires the
+`publish_step(model, data)` hook added in MuJoCo #113. For each model,
+`attach_io` binds the step hook and clears it on teardown. `Simulation.advance()`
+applies commands before `mj_step`, increments the physics counter, then
+calls the hook once to publish `/clock` and `/joint_states` with the same
+`data.time`. Stream catch-up steps and headless steps follow this order.
+Sensor callbacks run through `OutputHub` during `publish_io()`. The frame
+hook raises an error if the host never retrieved the step hook. Drivers
+may reset or change simulation time between steps.
+
 | MuJoCo source | Status in MuJoCo |
 | --- | --- |
 | `mjviz/ros.py` | MuJoCo removed this module in v0.1.0-rc2. Its ROS I/O behavior now lives in this repository's plugin. |
@@ -35,7 +46,7 @@ with `(model, data, config)`. A hook may return `None`. If the publisher provide
 `close()`, `attach_io` registers it for cleanup. `OutputHub`
 dispatches sensor frames to registered subscribers.
 
-In [MuJoCo at `378c870d`](https://github.com/ycpss91255-lab/mujoco/tree/378c870d5ed4c983c2fe1d351120e1d2057c6897),
+In MuJoCo v0.1.0-rc3,
 `MJ_ROS=1` is an error and an unset `MJ_IO_PLUGIN` disables I/O plugins.
 The layer selects `MJ_IO_PLUGIN=mujoco_ros_io:setup` and its entrypoint
 loads Jazzy. MuJoCo reads joint state from `mj_devkit.joint_state` and

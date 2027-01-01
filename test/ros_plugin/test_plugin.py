@@ -98,7 +98,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
             command.publish(msg)
             sim.apply_io_commands()
             mujoco.mj_step(model, data)
-            sim.publisher.publish(model, data)
+            sim.publish_step(model, data)
 
         topics = ("/clock", "/joint_states", "/camera/color/image_raw", "/camera/color/camera_info")
         wait_for(peer, lambda: command.get_subscription_count() == 1
@@ -166,7 +166,7 @@ def test_partial_joint_commands_before_one_step(monkeypatch, peer):
             publisher.publish(JointState(name=[name], position=[value]))
             assert publisher.wait_for_all_acked(Duration(seconds=2))
             time.sleep(0.05)
-        sim.publisher.publish(model, data)
+        sim.publish_step(model, data)
         assert data.ctrl == pytest.approx([0.0, 0.0])
         sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.1, 0.2])
@@ -216,7 +216,7 @@ def test_warehouse_twist_timeout(monkeypatch, peer, warehouse_model):
         attach_io(sim, cleanup.callback)
 
         data.ctrl[:] = 1
-        sim.publisher.publish(model, data)
+        sim.publish_step(model, data)
         assert data.ctrl == pytest.approx([1.0, 1.0])
         sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.0, 0.0])
@@ -384,8 +384,8 @@ def test_joint_discovery_on_reload(monkeypatch, joint_log):
         data = mujoco.MjData(model)
         if plugin is None:
             plugin = mujoco_ros_io.setup(model, data, None)
-        plugin.publish(model, data)
-        plugin.publish(model, data)
+        plugin.publish_step(model, data)
+        plugin.publish_step(model, data)
         assert bool(bridge.call_args.args[1]) == active
         assert joint_log.messages == discovery_warnings(active)
 
@@ -404,10 +404,10 @@ def test_joint_discovery_graph(peer, joint_log):
                 model = discovery_model(active)
                 data = mujoco.MjData(model)
                 data.qpos[0] = generation
-                plugin.publish(model, data)
+                plugin.publish_step(model, data)
             assert joint_log.messages == discovery_warnings(active)
             wait_for(peer, lambda: states and states[-1].position[0] == generation,
-                     lambda: plugin.publish(model, data))
+                     lambda: plugin.publish_step(model, data))
             assert states[-1].name == ["idle", "joint_1", "drive", "other"]
             wait_for(peer, lambda: peer.count_subscribers("/joint_command") == int(active),
                      lambda: None)
@@ -433,7 +433,7 @@ def test_close_releases_graph_and_reload_replaces_node(peer):
         wait_for(peer, lambda: ready(1), lambda: None)
         assert peer.count_subscribers("/joint_command") == 0
         replacement = mujoco.MjModel.from_xml_string("<mujoco/>")
-        plugin.publish(replacement, mujoco.MjData(replacement))
+        plugin.publish_step(replacement, mujoco.MjData(replacement))
         wait_for(peer, lambda: ready(1), lambda: None)
         plugin.close()
         plugin.close()
@@ -515,14 +515,14 @@ def test_core_topics(peer, publish_clock):
                  and clock.get_publisher_count() == int(publish_clock), lambda: None)
 
         def warmup():
-            plugin.publish(model, data)
-            plugin.publish(model, data)
+            plugin.publish_step(model, data)
+            plugin.publish_step(model, data)
 
         wait_for(peer, lambda: states and (not publish_clock or clocks), warmup)
         assert peer.count_publishers("/clock") == 0
         for second in range(1, 5):
             data.time = second
-            plugin.publish(model, data)
+            plugin.publish_step(model, data)
         wait_for(peer, lambda: states[-1].header.stamp.sec == 4
                  and (not publish_clock or clocks[-1].clock.sec == 4), lambda: None)
         assert [msg.header.stamp.sec for msg in states if msg.header.stamp.sec] == [2, 4]
@@ -542,7 +542,7 @@ def test_chassis_topic_collision(warehouse_model, key, topic):
 
 
 @pytest.mark.parametrize("mode", ["stream", "headless"])
-def test_commands_once_before_each_step(monkeypatch, tmp_path, mode):
+def test_commands_and_state_each_step(monkeypatch, tmp_path, mode):
     import mjviz
     import mjviz.__main__
     import mujoco_ros_io
@@ -550,7 +550,7 @@ def test_commands_once_before_each_step(monkeypatch, tmp_path, mode):
     entry = tmp_path / "step.xml"
     entry.write_text("""
         <mujoco>
-          <option timestep=".0625"/>
+          <option timestep=".0078125"/>
           <worldbody><body><joint name="j"/><geom size=".1"/></body></worldbody>
           <actuator><motor joint="j"/></actuator>
         </mujoco>
@@ -562,23 +562,107 @@ def test_commands_once_before_each_step(monkeypatch, tmp_path, mode):
     bridge.commands.side_effect = lambda now, track: ([(0, 1 + now)], None)
     monkeypatch.setattr(mujoco_ros_io, "Bridge", lambda *args: bridge)
     observed = []
+    states = []
     step = mujoco.mj_step
 
     def record(model, data):
         observed.append(data.ctrl[0])
         step(model, data)
+        states.append((data.time, ["j"], data.qpos.tolist(), data.qvel.tolist(),
+                       data.qfrc_actuator.tolist()))
 
     monkeypatch.setattr(mujoco, "mj_step", record)
     if mode == "stream":
         sim = mjviz.Simulation(mjviz.Config.from_env())
+
+        async def run():
+            loop = asyncio.get_running_loop()
+            now = 0.0
+
+            async def stall(delay):
+                nonlocal now
+                now += 5.5 / 128
+
+            with monkeypatch.context() as clock:
+                clock.setattr(loop, "time", lambda: now)
+                clock.setattr(asyncio, "sleep", stall)
+                await sim.run(lambda: sim.physics_step >= 6)
+
         with sim.open_io():
-            asyncio.run(sim.run(lambda: sim.physics_step >= 6))
+            asyncio.run(run())
+            assert sim.physics_step == 6
+            sim.publish_io()
     else:
         monkeypatch.setattr(sys, "argv", ["mj-up", "headless", "--steps", "6"])
         mjviz.__main__.main()
-    assert observed == [1 + i / 16 for i in range(6)]
+    assert observed == [1 + i / 128 for i in range(6)]
     assert bridge.commands.call_count == 6
-    assert bridge.publish_state.call_count == (1 if mode == "stream" else 6)
+    assert [call.args[0] for call in bridge.publish_state.call_args_list] == [
+        i / 128 for i in range(1, 7)
+    ]
+    assert [call.args for call in bridge.publish_state.call_args_list] == states
+
+
+def test_reload_replaces_step_publisher(monkeypatch, tmp_path):
+    import mjviz
+    import mujoco_ros_io
+
+    entry = tmp_path / "reload.xml"
+    entry.write_text("<mujoco/>")
+    monkeypatch.setenv("MJ_MODEL", str(entry))
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    old, new = Mock(), Mock()
+    for bridge in (old, new):
+        bridge.commands.return_value = ([], None)
+    monkeypatch.setattr(mujoco_ros_io, "Bridge", Mock(side_effect=[old, new]))
+    sim = mjviz.Simulation(mjviz.Config.from_env())
+    with sim.open_io():
+        sim.advance()
+        sim.reload()
+        old.close.assert_called_once()
+        sim.advance()
+        sim.advance()
+        assert old.publish_state.call_count == 1
+        assert new.publish_state.call_count == 2
+    assert sim.publish_step is None
+    new.close.assert_called_once()
+
+
+def test_frame_after_reset_does_not_publish_state(monkeypatch, tmp_path):
+    import mjviz
+    import mujoco_ros_io
+
+    entry = tmp_path / "reset.xml"
+    entry.write_text("<mujoco/>")
+    monkeypatch.setenv("MJ_MODEL", str(entry))
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    bridge = Mock()
+    bridge.commands.return_value = ([], None)
+    monkeypatch.setattr(mujoco_ros_io, "Bridge", lambda *args: bridge)
+    sim = mjviz.Simulation(mjviz.Config.from_env())
+    with sim.open_io():
+        sim.advance()
+        mujoco.mj_resetData(sim.model, sim.data)
+        sim.publish_io()
+        sim.data.time = 10.0
+        sim.publish_io()
+        assert bridge.publish_state.call_count == 1
+        sim.advance()
+        assert bridge.publish_state.call_count == 2
+        assert bridge.publish_state.call_args.args[0] == sim.data.time
+
+
+def test_frame_only_host_is_rejected(warehouse_model):
+    from mujoco_ros_io import setup
+
+    data = mujoco.MjData(warehouse_model)
+    plugin = setup(warehouse_model, data, None)
+    try:
+        mujoco.mj_step(warehouse_model, data)
+        with pytest.raises(RuntimeError, match="publish_step"):
+            plugin.publish(warehouse_model, data)
+    finally:
+        plugin.close()
 
 
 @pytest.mark.parametrize("configured", [False, True])
@@ -613,7 +697,7 @@ def test_wheel_priority_and_invalid_values(monkeypatch, peer, warehouse_model, c
                  lambda: warnings.append(capfd.readouterr().err))
         sim.apply_io_commands()
         assert data.ctrl == pytest.approx([3.0, 6.0])
-        sim.publisher.publish(model, data)
+        sim.publish_step(model, data)
         assert data.ctrl == pytest.approx([3.0, 6.0])
         sim.apply_io_commands()
         assert data.ctrl == pytest.approx([4.0, 6.0])

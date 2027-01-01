@@ -28,7 +28,7 @@ def setup(config):
 def test_core_defaults(bridge, config, depth):
     plugin, model, data = setup(config)
     bridge.assert_called_once_with(False, {}, "joint_states", "joint_command", 1, "clock", depth)
-    plugin.publish(model, data)
+    plugin.publish_step(model, data)
     bridge.return_value.publish_state.assert_called_once()
 
 
@@ -61,10 +61,10 @@ def test_core_interval_and_reconfigure(bridge):
     worker = bridge.return_value
     for index in range(1, 5):
         assert plugin.get_joint_commands() == {}
-        plugin.publish(model, data)
+        plugin.publish_step(model, data)
         assert worker.commands.call_count == index
         assert worker.publish_state.call_count == index // 2
     replacement = mujoco.MjModel.from_xml_string("<mujoco/>")
-    plugin.publish(replacement, mujoco.MjData(replacement))
+    plugin.publish_step(replacement, mujoco.MjData(replacement))
     assert bridge.call_count == 2
     bridge.assert_called_with(False, {}, "joint_states", "joint_command", 5, None, 5)

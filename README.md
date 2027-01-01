@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-The Dockerfile pins the published MuJoCo v0.1.0-rc2 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
+The Dockerfile pins the published MuJoCo v0.1.0-rc3 image by digest. The verification script pulls that image and checks its revision label against `config/mujoco.sha`. Use `--build-arg MUJOCO_IMAGE=<image>` to extend another Noble MuJoCo image. The Python environment is selected by the base image's `MJ_PYTHON` or `python3`. Set `MUJOCO_USER` at build time if the base uses a UID or GID other than `1000:1000`.
 
 With the template, run `just image base`, then `just docker build -t runtime`. Run the two-base smoke test with `just image smoke`.
 
@@ -41,7 +41,7 @@ The smoke scripts accept three optional environment variables. Unset or empty va
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | Use `local/team` for both runtime tags and `local/team-noble` for the temporary base. Defaults are `mujoco-ros-io` and `mujoco-noble`. Supply a lowercase repository path without a tag or digest. |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | Add one `--label` per space-separated `key=value` pair to each build and run. Keys must be nonempty. No labels are added by default. |
 
-MuJoCo rc2 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. With Fast DDS, the client container must run with the same UID as the simulator. The example uses the default `MUJOCO_USER` of `1000:1000`. If you change `MUJOCO_USER` or start the simulator with `--user`, set the client’s `--user` to match. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
+MuJoCo rc3 rejects `MJ_ROS=1`. Leave `MJ_ROS` unset. The entrypoint loads Jazzy and sets up isolation. MuJoCo loads the wheel through `MJ_IO_PLUGIN=mujoco_ros_io:setup`. ROS discovery defaults to `LOCALHOST` and the domain defaults to `73`. With Fast DDS, the client container must run with the same UID as the simulator. The example uses the default `MUJOCO_USER` of `1000:1000`. If you change `MUJOCO_USER` or start the simulator with `--user`, set the client’s `--user` to match. To enable subnet discovery, pass `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` to the simulator and configure clients for subnet discovery on the same domain.
 
 When the effective discovery range is `LOCALHOST`, the image entrypoint restricts Fast DDS UDPv4 to loopback and keeps shared memory enabled. External peers cannot use `ROS_STATIC_PEERS` to subscribe or send commands. With host networking, processes on the host share loopback. Setting `FASTRTPS_DEFAULT_PROFILES_FILE` to a nonempty path replaces this protection with your own transport settings. A profile that allows other interfaces can expose topics and commands even with `LOCALHOST`. The entrypoint leaves `SUBNET` unrestricted.
 
@@ -59,7 +59,9 @@ When the effective discovery range is `LOCALHOST`, the image entrypoint restrict
 | Publish | `/<sensor>/points` | 3D LiDAR point cloud |
 | Publish | `/<sensor>/data` | IMU data |
 
-MuJoCo v0.1.0-rc2 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
+The plugin requires the MuJoCo v0.1.0-rc3 `publish_step(model, data)` hook. In streaming and headless runs, MuJoCo applies commands before each `mj_step`. The plugin then publishes `/clock` and `/joint_states` once with the resulting `data.time`, including every catch-up step. `MJ_WS_RATE_HZ` controls stream frames and sensor output through `OutputHub`. A host that never retrieves `publish_step` during attachment raises an error on the first `publish()`. Drivers may reset or change simulation time between steps.
+
+MuJoCo v0.1.0-rc3 registers the `OutputHub` through `register_output`. The warehouse smoke test checks all seven sensor topics, including the chassis camera under `/camera_bot/camera`.
 
 ## Origin
 

@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile は公開済みの MuJoCo v0.1.0-rc2 イメージをダイジェストで固定します。検証スクリプトはイメージを取得し、リビジョンラベルを `config/mujoco.sha` と照合します。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
+Dockerfile は公開済みの MuJoCo v0.1.0-rc3 イメージをダイジェストで固定します。検証スクリプトはイメージを取得し、リビジョンラベルを `config/mujoco.sha` と照合します。別の Noble ベースの MuJoCo イメージを使うには、`--build-arg MUJOCO_IMAGE=<image>` を指定します。Python はベースイメージの `MJ_PYTHON` を使い、未設定の場合は `python3` を使います。実行ユーザーは `MUJOCO_USER` ビルド引数で指定でき、既定の UID:GID は `1000:1000` です。
 
 テンプレートを使う場合は `just image base` に続けて `just docker build -t runtime` を実行します。`just image smoke` で両方のベースイメージを検証できます。
 
@@ -41,7 +41,7 @@ smoke スクリプトは 3 つの任意の環境変数を受け付けます。�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 2 つの runtime タグに `local/team`、一時ベースに `local/team-noble` を使います。既定は `mujoco-ros-io` と `mujoco-noble` です。タグや digest を含まない小文字の repository パスを指定してください。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 空白区切りの `key=value` ごとに、各 build と run へ `--label` を 1 つ追加します。key は空にできません。既定ではラベルを追加しません。 |
 
-MuJoCo rc2 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
+MuJoCo rc3 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定しないでください。 エントリーポイントが Jazzy を読み込んで分離を設定します。MuJoCo は `MJ_IO_PLUGIN=mujoco_ros_io:setup` でプラグインを読み込みます。ROS の探索範囲の既定値は `LOCALHOST`、ドメインの既定値は `73` です。Fast DDS を使用する場合、クライアントコンテナはシミュレーターと同じ UID で実行してください。この例では既定の `MUJOCO_USER`（`1000:1000`）を使用します。`MUJOCO_USER` を変更したり、シミュレーターを `--user` 付きで起動したりする場合は、クライアントの `--user` も合わせて変更してください。サブネット探索を有効にするには、シミュレーター起動時に `-e MJ_ROS_DISCOVERY_RANGE=SUBNET` を渡し、クライアントにも同じドメインでサブネット探索を設定します。
 
 探索範囲が `LOCALHOST` の場合、イメージのエントリーポイントは Fast DDS の UDPv4 をループバックに限定し、共有メモリも有効にします。外部ノードは `ROS_STATIC_PEERS` を指定しても購読やコマンド送信ができません。host ネットワークでは同じホストのプロセスがループバックを共有します。`FASTRTPS_DEFAULT_PROFILES_FILE` に空でないパスを指定すると、その設定が優先されます。他のインターフェースを許可すると、`LOCALHOST` でもトピックやコマンドが外部に公開される場合があります。`SUBNET` にはこの制限を適用しません。
 
@@ -59,7 +59,9 @@ MuJoCo rc2 では `MJ_ROS=1` はエラーになります。`MJ_ROS` は設定し
 | 配信 | `/<sensor>/points` | 3D LiDAR 点群 |
 | 配信 | `/<sensor>/data` | IMU データ |
 
-MuJoCo v0.1.0-rc2 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
+プラグインには MuJoCo v0.1.0-rc3 の `publish_step(model, data)` が必要です。ストリーミングとヘッドレスの両方で、各 `mj_step` の前に指令を適用し、直後の `data.time` を使って `/clock` と `/joint_states` を各 1 回配信します。遅れを取り戻すための各ステップも同様です。`MJ_WS_RATE_HZ` はストリームのフレームと `OutputHub` のセンサー出力を制御します。ホストが接続時に `publish_step` を取得しない場合、最初の `publish()` でエラーになります。ドライバーはステップ間でシミュレーション時間をリセットまたは変更できます。
+
+MuJoCo v0.1.0-rc3 は `register_output` で `OutputHub` を登録します。倉庫シーンのスモークテストでは `/camera_bot/camera` 以下のカメラを含むセンサーの全 7 トピックを検証します。
 
 ## 出典
 

@@ -29,7 +29,7 @@ docker run --rm --network "container:$sim" --ipc "container:$sim" \
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
 
-Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc2 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
+Dockerfile 以摘要固定已發布的 MuJoCo v0.1.0-rc3 映像。驗證指令會拉取映像，並將版本標籤與 `config/mujoco.sha` 比對。要延伸其他以 Noble 為基底的 MuJoCo 映像，請加上 `--build-arg MUJOCO_IMAGE=<image>`。Python 環境採用基底映像的 `MJ_PYTHON`，未設定時使用 `python3`。若基底使用其他帳號，可在建置時設定 `MUJOCO_USER`，預設 UID:GID 為 `1000:1000`。
 
 使用範本時，先執行 `just image base`，再執行 `just docker build -t runtime`。執行 `just image smoke` 可驗證兩種基底映像。
 
@@ -41,7 +41,7 @@ smoke 腳本接受三個選用的環境變數。未設定或空值時使用預�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 兩個 runtime 標籤使用 `local/team`，暫時基底使用 `local/team-noble`。預設為 `mujoco-ros-io` 與 `mujoco-noble`。請提供不含標籤或 digest 的小寫 repository 路徑。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 每個以空白分隔的 `key=value` 在每次 build 與 run 加上一個 `--label`。key 不可為空。預設不加 label。 |
 
-MuJoCo rc2 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
+MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
 
 實際探索範圍為 `LOCALHOST` 時，映像檔進入點會限制 Fast DDS 的 UDPv4 只使用 loopback，並保留共享記憶體。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
 
@@ -59,7 +59,9 @@ MuJoCo rc2 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Ja
 | 發布 | `/<sensor>/points` | 3D LiDAR 點雲 |
 | 發布 | `/<sensor>/data` | IMU 資料 |
 
-MuJoCo v0.1.0-rc2 透過 `register_output` 註冊 `OutputHub`。倉庫場景的煙霧測試會檢查全部七個感測器主題，包含以 `/camera_bot/camera` 為前綴的底盤相機主題。
+外掛需要 MuJoCo v0.1.0-rc3 的 `publish_step(model, data)`。串流與無介面模式都在每次 `mj_step` 前套用指令，步後以 `data.time` 為時間戳各發布一次 `/clock` 和 `/joint_states`，補跑的每一步也一樣。`MJ_WS_RATE_HZ` 控制串流影格與 `OutputHub` 感測器輸出。主機若未在掛載時取得 `publish_step`，首次呼叫 `publish()` 時外掛會回報錯誤。驅動程式可在步與步之間重設或修改模擬時間。
+
+MuJoCo v0.1.0-rc3 透過 `register_output` 註冊 `OutputHub`。倉庫場景的煙霧測試會檢查全部七個感測器主題，包含以 `/camera_bot/camera` 為前綴的底盤相機主題。
 
 ## 來源
 

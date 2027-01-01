@@ -5,7 +5,7 @@
 ### Changed
 
 - Pin the runtime and CI source checkout to MuJoCo v0.1.0-rc3 at `2b08efb44799609b45f23c20394ea2a0fffd4fa4` (#36).
-- Publish `/clock` and `/joint_states` after every physics step in streaming and headless modes. Sensor output stays on the OutputHub schedule (#36).
+- Publish `/clock` and `/joint_states` after every physics step in streaming and headless modes. Catch-up bursts can overflow shallow subscriber queues even with `RELIABLE`. Increase the subscription history depth if you need every step. Sensor output stays on the OutputHub schedule (#36).
 
 ## [v0.1.0-rc3]
 

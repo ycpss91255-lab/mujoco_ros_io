@@ -45,9 +45,12 @@ for image in "$layer" "$plain_layer"; do
         "$image" bash -s < test/docker/image.sh
     docker run --rm -i "${docker_labels[@]}" -e MJ_ROS_DISCOVERY_RANGE=SUBNET \
         "$image" bash -s < test/docker/image.sh
+    docker run --rm -i "${docker_labels[@]}" -e FASTRTPS_DEFAULT_PROFILES_FILE=/custom.xml \
+        -e EXPECTED_PROFILE=/custom.xml "$image" bash -s < test/docker/image.sh
 done
 
 docker pull ros:jazzy
+bash test/docker/static-peer.sh "$layer"
 mkdir -m 777 "$work/sensors"
 bash test/docker/sensors.sh "$layer" "$work/sensors"
 model_args=()

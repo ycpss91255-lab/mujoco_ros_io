@@ -978,6 +978,7 @@ RUN --mount=type=bind,from=builder,source=/artifacts,target=/artifacts \
     && if [[ -f /entrypoint.sh ]]; then mv /entrypoint.sh /mujoco-entrypoint.sh; fi
 
 COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
+COPY config/fastdds-localhost.xml /etc/mujoco_ros_io/fastdds-localhost.xml
 COPY --chmod=0755 script/ros-io-entrypoint.sh /entrypoint.sh
 ENV MJ_IO_PLUGIN=mujoco_ros_io:setup
 ENV ROS_DOMAIN_ID=73

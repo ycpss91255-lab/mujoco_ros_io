@@ -72,3 +72,21 @@ LiDAR 和 IMU，用於量測相機讀取成本對串流的影響。兩種模式�
 ![20 Hz 設定下每秒收到的 DDS 發佈數](nuc-integration-rate.png)
 
 ![20 Hz 設定下的訂閱延遲](nuc-integration-latency.png)
+
+## Fast DDS static peer 隔離
+
+在專用的 ROS domain 73 執行 `bash test/docker/static-peer.sh <runtime-image> 10`。
+每輪重啟 peer，訂閱 `/clock` 和 `/imu/data`，並以不同速度送出 `/cmd_vel`。
+模擬端直接檢查兩輪控制值和關節速度。預設的 smoke 在 bridge 與 host 各跑一次同機矩陣。
+請確定網域中沒有其他機器人或控制器。
+
+- 同機 host 測試預設使用 `hostname -I` 的第一個位址，可用 `PEER_HOST_ADDRESS` 指定。
+  若 rootless Docker 需要回程轉送，將 `PEER_NETWORK` 設為預先建立的測試 bridge，
+  `PEER_RETURN_ADDRESS` 設為主機上另一個可供該 bridge 分配的本機位址。
+  Peer 保留 UDP 25660，讓 Fast DDS 使用下一組 participant 連接埠 25662、25663，
+  並將這兩個 UDP 連接埠發布至該位址。
+- 跨主機時，將 `PEER_CONTEXT` 設為第二台主機的 Docker context。
+  使用第三個參數 `host` 時，需指定模擬主機的 `PEER_HOST_ADDRESS`。
+  使用 `bridge` 時，兩台主機需有同名的 `PEER_NETWORK`，且兩端容器公布的位址
+  必須能雙向傳送 DDS 單播封包。一般 Docker bridge 需另設路由或轉送。
+  兩種模式都要求 SUBNET 對照完整通過，避免把網路不通誤判為隔離成功。

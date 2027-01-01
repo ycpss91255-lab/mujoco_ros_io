@@ -18,3 +18,10 @@ print(libraries, end="")
 assert "not found" not in libraries
 assert "librcl.so" in libraries
 PY
+if [[ -n "${EXPECTED_PROFILE:-}" ]]; then
+    test "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" = "$EXPECTED_PROFILE"
+elif [[ "$ROS_AUTOMATIC_DISCOVERY_RANGE" == LOCALHOST ]]; then
+    test -r "${FASTRTPS_DEFAULT_PROFILES_FILE:?missing LOCALHOST profile}"
+else
+    test -z "${FASTRTPS_DEFAULT_PROFILES_FILE+x}"
+fi

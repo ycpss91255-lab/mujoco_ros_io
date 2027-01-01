@@ -16,7 +16,7 @@ def simulate(state):
 
     assert not os.environ.get("ROS_DOMAIN_ID")
     assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
-    assert not os.environ.get("MJ_ROS_DISCOVERY_RANGE")
+    assert os.environ["MJ_ROS_DISCOVERY_RANGE"] == "SYSTEM_DEFAULT"
     os.environ["MJ_IO_PLUGIN"] = "mujoco_ros_io:setup"
     model = mujoco.MjModel.from_xml_string("""
       <mujoco>
@@ -88,7 +88,7 @@ def probe(state, isolated):
                 print("LOCALHOST domain 73 received clock and joints and reached cmd_vel", flush=True)
                 return
         assert isolated, f"Matched peer did not complete round trip: {seen}"
-        print(f"SUBNET domain {node.context.get_domain_id()} found no plugin endpoints "
+        print(f"Domain {node.context.get_domain_id()} found no plugin endpoints "
               "and received no samples", flush=True)
     finally:
         node.destroy_node()

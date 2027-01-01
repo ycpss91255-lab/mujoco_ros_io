@@ -20,11 +20,13 @@ bash script/verify-mujoco-base.sh
 test_tools="$(bash .base/script/ci/testtools_image.sh .base)"
 docker build --pull=false --build-arg "TEST_TOOLS_IMAGE=$test_tools" \
   --target runtime -t mujoco-ros-io:local .
-sim="$(docker run --rm -d --ipc shareable \
+sim="$(docker run --rm -d \
   mujoco-ros-io:local mj-up headless --steps 15000)"
-docker run --rm --network "container:$sim" --ipc "container:$sim" \
-  --user 1000:1000 -e HOME=/tmp \
-  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=73 \
+docker run --rm --network "container:$sim" \
+  --user 1002:1002 -e HOME=/tmp \
+  --mount "type=bind,src=$PWD/config/fastdds-localhost.xml,dst=/fastdds-localhost.xml,readonly" \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT -e ROS_DOMAIN_ID=73 \
   ros:jazzy bash -ec 'ros2 topic echo --once /clock rosgraph_msgs/msg/Clock
     ros2 topic echo --once /joint_states sensor_msgs/msg/JointState'
 ```
@@ -41,9 +43,9 @@ smoke 腳本接受三個選用的環境變數。未設定或空值時使用預�
 | `MUJOCO_ROS_IO_DOCKER_IMAGE_PREFIX` | `local/team` | 兩個 runtime 標籤使用 `local/team`，暫時基底使用 `local/team-noble`。預設為 `mujoco-ros-io` 與 `mujoco-noble`。請提供不含標籤或 digest 的小寫 repository 路徑。 |
 | `MUJOCO_ROS_IO_DOCKER_LABELS` | `"team=sim owner=local"` | 每個以空白分隔的 `key=value` 在每次 build 與 run 加上一個 `--label`。key 不可為空。預設不加 label。 |
 
-MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。使用 Fast DDS 時，用戶端容器的 UID 必須與模擬器相同。範例採用預設的 `MUJOCO_USER`（`1000:1000`）。如果變更 `MUJOCO_USER` 或以 `--user` 啟動模擬器，請同步調整用戶端的 `--user`。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
+MuJoCo rc3 會拒絕 `MJ_ROS=1`。請勿設定 `MJ_ROS`。 進入點會載入 Jazzy 並設定隔離。MuJoCo 透過 `MJ_IO_PLUGIN=mujoco_ros_io:setup` 載入外掛。ROS 探索預設為 `LOCALHOST`，網域預設為 `73`。兩個容器只須共用網路命名空間，可使用不同 UID 和獨立的 IPC 命名空間。用戶端啟動 ROS 前，請依上例掛載相同的 XML 並設定環境變數。若需使用子網路探索，啟動模擬器時加上 `-e MJ_ROS_DISCOVERY_RANGE=SUBNET`，並讓用戶端在相同網域使用子網路探索。
 
-實際探索範圍為 `LOCALHOST` 時，映像檔進入點會限制 Fast DDS 的 UDPv4 只使用 loopback，並保留共享記憶體。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
+實際探索範圍為 `LOCALHOST` 時，進入點會選用 `/etc/mujoco_ros_io/fastdds-localhost.xml`。即使停用內建傳輸，Jazzy 的 `rmw_fastrtps_cpp` 在 ROS 設為 `LOCALHOST` 時仍會加入共享記憶體。因此使用隨附設定檔時，雙方均設定 `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`，由 XML 限制探索和資料傳輸只走 loopback UDPv4。進入點會清除 `MJ_ROS_DISCOVERY_RANGE`，讓插件保留此設定。每次改成 `SYSTEM_DEFAULT` 時，進入點都會在標準錯誤輸出一行訊息，說明此變更及 `ROS_STATIC_PEERS` 會被忽略，即使未指定靜態節點也一樣。此模式下，中介軟體會忽略 `ROS_STATIC_PEERS`，XML 將 `maxInitialPeersRange` 設為 32，與 Jazzy 的本機探索範圍一致。外部節點即使設定 `ROS_STATIC_PEERS`，也無法訂閱或傳送命令。使用 host 網路時，同一主機的程序共用 loopback。若將 `FASTRTPS_DEFAULT_PROFILES_FILE` 設為非空路徑，進入點會保留該設定。自訂設定檔若允許其他介面，即使使用 `LOCALHOST` 也可能對外開放主題與命令。`SUBNET` 不套用此限制。
 
 ## Topic 介面
 

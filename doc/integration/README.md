@@ -45,8 +45,9 @@ ROS 訂閱回呼的 wall time。模擬時間偏差是訊息 header stamp 減去�
 最近的時鐘仍可能來自上一輪，因此偏差可接近一個 stream 週期。
 
 測試在 warehouse 場景的暫存副本中新增 IMU 的 frame quaternion 和三個測試用 actuator。
-控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬容器使用與部署相同的 host network 和 host IPC。
-同機 domain 0/SUBNET 及另一台 NUC 的 domain 73、0/SUBNET 都須隔離。
+控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬器與同機探針共用 host network，
+各自使用獨立 IPC、不同 UID，並載入相同的 loopback UDPv4 設定檔。
+同機 domain 0/LOCALHOST 及另一台 NUC 的 domain 73、0/SUBNET 探針都要成功隔離。
 跨機探針列出 topic，連續五秒傳送 `/cmd_vel`，檢查模擬器的發佈者和命令訂閱者。
 每次探測期間，模擬時間必須前進，左右輪控制值須為零，輪速絕對值須小於 0.01 rad/s。
 另起 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 模擬器做正向對照，domain 73 探針必須看到
@@ -65,7 +66,7 @@ source test/docker/env.sh
 discovery=()
 out=$(mktemp -d "$PWD/run.XXXXXX")
 chmod 777 "$out"
-id=$(docker run -d --init "${docker_labels[@]}" --network host --ipc host \
+id=$(docker run -d --init "${docker_labels[@]}" --network host \
   -v "$PWD/test/integration:/probe:ro" \
   -v "$out:/evidence" -e MJ_INTEGRATION_MODE=hook -e MJ_INTEGRATION_VIDEO_MODE=viewer-only \
   -e MJ_WS_RATE_HZ=10 -e MJ_WS_PORT=35930 "${discovery[@]}" "$IMAGE" mj-up scene \

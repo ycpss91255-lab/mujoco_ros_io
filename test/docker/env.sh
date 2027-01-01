@@ -30,3 +30,27 @@ docker_build() {
         docker build "${docker_labels[@]}" "$@"
     fi
 }
+
+profile_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/config"
+localhost_profile=()
+localhost_profile+=(--mount "type=bind,src=$profile_dir/fastdds-localhost.xml,dst=/fastdds-localhost.xml,readonly"
+    -e ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
+    -e FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds-localhost.xml)
+
+peer_uid() {
+    if [[ "${1%%:*}" == 1002 ]]; then
+        echo 1003
+    else
+        echo 1002
+    fi
+}
+
+bind_user() {
+    local security
+    security="$(docker info --format '{{json .SecurityOptions}}')" || return 1
+    if [[ "$security" == *name=rootless* ]]; then
+        echo 0:0
+    else
+        echo "$(id -u):$(id -g)"
+    fi
+}

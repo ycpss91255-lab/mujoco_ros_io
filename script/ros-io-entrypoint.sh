@@ -17,4 +17,9 @@ unset discovery_range
 
 if [[ "$ROS_AUTOMATIC_DISCOVERY_RANGE" == LOCALHOST && -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ]]; then
     export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/mujoco_ros_io/fastdds-localhost.xml
+    if [[ "${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}" == rmw_fastrtps_cpp ]]; then
+        export ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
+        unset MJ_ROS_DISCOVERY_RANGE
+        echo "LOCALHOST isolation enforced by fastdds-localhost.xml; ROS_AUTOMATIC_DISCOVERY_RANGE set to SYSTEM_DEFAULT, ROS_STATIC_PEERS ignored" >&2
+    fi
 fi

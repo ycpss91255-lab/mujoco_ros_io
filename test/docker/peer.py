@@ -15,6 +15,9 @@ if os.environ.get("PEER_RETURN_ADDRESS"):
 
 rclpy.init(args=[])
 node = rclpy.create_node("static_peer_probe")
+if os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE"):
+    shm = [name for name in os.listdir("/dev/shm") if "fastrtps" in name]
+    assert not shm, shm
 seen = set()
 node.create_subscription(Clock, "/clock", lambda _: seen.add("clock"), 1)
 node.create_subscription(Imu, "/imu/data", lambda _: seen.add("imu"), qos_profile_sensor_data)

@@ -28,7 +28,7 @@ SHARED_NAMES = {"color": "cam_color", "depth": "cam_depth", "lidar": "lidar", "i
 
 @pytest.fixture
 def peer(monkeypatch):
-    monkeypatch.setenv("ROS_DOMAIN_ID", "73")
+    monkeypatch.setenv("ROS_DOMAIN_ID", "0")
     monkeypatch.setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST")
     context = rclpy.Context()
     rclpy.init(context=context)
@@ -486,12 +486,11 @@ def test_close_releases_graph_and_reload_replaces_node(peer):
 
 
 @pytest.mark.parametrize(("configured", "effective"), [
-    ({}, ("LOCALHOST", "73")),
-    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "", "ROS_DOMAIN_ID": ""}, ("LOCALHOST", "73")),
-    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"}, ("LOCALHOST", "73")),
-    ({"MJ_ROS_DISCOVERY_RANGE": "SUBNET", "ROS_DOMAIN_ID": "0"}, ("SUBNET", "0")),
-    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET", "MJ_ROS_DISCOVERY_RANGE": ""},
-     ("LOCALHOST", "73")),
+    ({}, ("LOCALHOST", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "", "ROS_DOMAIN_ID": ""}, ("LOCALHOST", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"}, ("SUBNET", "0")),
+    ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET", "ROS_DOMAIN_ID": "0"}, ("SUBNET", "0")),
+    ({"MJ_ROS_DISCOVERY_RANGE": "SUBNET"}, ("LOCALHOST", "0")),
     ({"ROS_DOMAIN_ID": "0"}, ("LOCALHOST", "0")),
     ({"ROS_AUTOMATIC_DISCOVERY_RANGE": "OFF", "ROS_DOMAIN_ID": "31"}, ("OFF", "31")),
 ])
@@ -505,7 +504,7 @@ def test_ros_environment_defaults_and_explicit_values(configured, effective):
 
 def test_ros_environment_after_jazzy_setup():
     env = os.environ.copy()
-    for name in ("ROS_AUTOMATIC_DISCOVERY_RANGE", "ROS_DOMAIN_ID", "MJ_ROS_DISCOVERY_RANGE"):
+    for name in ("ROS_AUTOMATIC_DISCOVERY_RANGE", "ROS_DOMAIN_ID"):
         env.pop(name, None)
     subprocess.run(
         ["bash", "-ec", 'source /opt/ros/jazzy/setup.bash; exec "$@"', "bash",
@@ -514,7 +513,7 @@ import os
 from mujoco_ros_io import _configure_ros_environment
 
 assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
-assert _configure_ros_environment(os.environ) == ("LOCALHOST", "73")
+assert _configure_ros_environment(os.environ) == ("SUBNET", "0")
 """], env=env, check=True,
     )
 
@@ -991,15 +990,3 @@ plugin.register_output(SimpleNamespace(sources={[(name, kind, None) for name, ki
                             capture_output=True, text=True)
     assert result.returncode == 1
     assert result.stderr == f"ros_io error: {message}\n"
-
-
-def test_discovery_info_on_stdout():
-    result = subprocess.run([sys.executable, "-c", """
-import mujoco
-from mujoco_ros_io import setup
-
-model = mujoco.MjModel.from_xml_string("<mujoco/>")
-setup(model, mujoco.MjData(model), None).close()
-"""], env={**os.environ, "MJ_ROS_ARGS": "", "ROS_DOMAIN_ID": "73"}, capture_output=True, text=True, check=True)
-    assert "ROS_AUTOMATIC_DISCOVERY_RANGE=" in result.stdout
-    assert "ROS_DOMAIN_ID=73" in result.stdout

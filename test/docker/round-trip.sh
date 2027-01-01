@@ -15,7 +15,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker run --rm -i "${docker_labels[@]}" --network "container:$sim" \
-    --user "$(peer_uid "$sim_user"):1002" "${localhost_profile[@]}" -e HOME=/tmp -e ROS_DOMAIN_ID=73 \
+    --user "$(peer_uid "$sim_user"):1002" "${localhost_profile[@]}" -e HOME=/tmp -e ROS_DOMAIN_ID=0 \
     ros:jazzy bash -es <<'BASH'
 set -o pipefail
 for topic in /clock /joint_states; do

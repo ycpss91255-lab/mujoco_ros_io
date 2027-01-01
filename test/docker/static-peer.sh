@@ -24,6 +24,13 @@ if [[ -z "${PEER_NETWORK:-}" ]]; then
 fi
 trap cleanup EXIT
 
+status=0
+error="$(docker run --rm "${common[@]}" -e ROS_STATIC_PEERS=external "$image" true 2>&1)" || status=$?
+if [[ "$status" != 1 || "$error" != "ros_io error: ROS_STATIC_PEERS requires ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET" ]]; then
+    printf 'Unexpected LOCALHOST startup result (%s): %s\n' "$status" "$error" >&2
+    exit 1
+fi
+
 failed=0
 run_case() {
     local mode=$1 location=$2 range=$3 discovery=$4 i
@@ -33,7 +40,7 @@ run_case() {
         sim_net=host
     fi
     if [[ "$range" == SUBNET ]]; then
-        options+=(-e MJ_ROS_DISCOVERY_RANGE=SUBNET)
+        options+=(-e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET)
         expected=$trials
     fi
     if [[ "$mode" == bridge && "$location" == shared ]]; then
@@ -50,6 +57,17 @@ run_case() {
         sleep .25
     done
     (( i < 60 ))
+    if [[ "$mode" == bridge && "$location" == shared ]]; then
+        docker exec "$sim" sh -ec 'test "$ROS_AUTOMATIC_DISCOVERY_RANGE" = LOCALHOST && test -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}"'
+        docker exec "$sim" /usr/local/lib/base/entrypoint.sh sh -ec '
+            test "$ROS_AUTOMATIC_DISCOVERY_RANGE" = SYSTEM_DEFAULT && test -r "$FASTRTPS_DEFAULT_PROFILES_FILE"'
+        docker exec -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET "$sim" /usr/local/lib/base/entrypoint.sh sh -ec '
+            test "$ROS_AUTOMATIC_DISCOVERY_RANGE" = SUBNET && test -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}"'
+        docker exec "$sim" bash -ic '
+            test "$ROS_AUTOMATIC_DISCOVERY_RANGE" = SYSTEM_DEFAULT && test -r "$FASTRTPS_DEFAULT_PROFILES_FILE"'
+        docker exec -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET "$sim" bash -ic '
+            test "$ROS_AUTOMATIC_DISCOVERY_RANGE" = SUBNET && test -z "${FASTRTPS_DEFAULT_PROFILES_FILE:-}"'
+    fi
     if [[ "$location" == shared ]]; then
         peer_net="container:$sim"
         if [[ "$mode" == host ]]; then peer_net=host; fi

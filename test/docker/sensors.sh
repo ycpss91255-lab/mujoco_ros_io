@@ -15,7 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 peer=("${common[@]}" --network "container:$sim" --user 1002:1002 "${localhost_profile[@]}")
-docker run --rm "${peer[@]}" -e ROS_DOMAIN_ID=73 ros:jazzy \
+docker run --rm "${peer[@]}" -e ROS_DOMAIN_ID=0 ros:jazzy \
     python3 /probe/observe.py hook --output /evidence --seconds 5 --minimum-fraction 0.2
 docker run --rm "${peer[@]}" -e ROS_DOMAIN_ID=74 ros:jazzy python3 /probe/observe.py isolate --domain 74
 [[ "$(docker inspect -f '{{.State.Running}}' "$sim")" == true ]]

@@ -981,7 +981,9 @@ COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
 COPY config/fastdds-localhost.xml /etc/mujoco_ros_io/fastdds-localhost.xml
 COPY --chmod=0755 script/ros-io-entrypoint.sh /entrypoint.sh
 ENV MJ_IO_PLUGIN=mujoco_ros_io:setup
-ENV ROS_DOMAIN_ID=73
+ENV ROS_DOMAIN_ID=0
+ENV ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+RUN echo 'if [[ ! -v ROS_IO_INITIALIZED ]]; then source /entrypoint.sh; fi' >> /etc/bash.bashrc
 USER "${MUJOCO_USER}"
 ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
 CMD ["sleep", "infinity"]

@@ -14,9 +14,8 @@ def simulate(state):
     import mujoco
     from mj_devkit.io import attach_io
 
-    assert not os.environ.get("ROS_DOMAIN_ID")
-    assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SUBNET"
-    assert os.environ["MJ_ROS_DISCOVERY_RANGE"] == "SYSTEM_DEFAULT"
+    assert os.environ["ROS_DOMAIN_ID"] == "73"
+    assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SYSTEM_DEFAULT"
     os.environ["MJ_IO_PLUGIN"] = "mujoco_ros_io:setup"
     model = mujoco.MjModel.from_xml_string("""
       <mujoco>

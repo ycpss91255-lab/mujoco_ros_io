@@ -30,9 +30,9 @@ sim=
 control=
 start_sim() {
     local discovery=$1 directory=$2
-    docker run -d --user "$sim_user" --init --network host "${common[@]}" "${gpu[@]}" \
+    docker run -d --user "$sim_user" --init --network host "${common[@]}" "${matched[@]}" "${gpu[@]}" \
         --mount "type=bind,src=$directory,dst=/evidence" \
-        -e MJ_INTEGRATION_VIDEO_MODE -e "MJ_ROS_DISCOVERY_RANGE=$discovery" \
+        -e MJ_INTEGRATION_VIDEO_MODE -e "ROS_AUTOMATIC_DISCOVERY_RANGE=$discovery" \
         -e "MJ_WS_RATE_HZ=$rate" -e "MJ_WS_PORT=$port" -e "MJ_INTEGRATION_MODE=$mode" \
         "$image" mj-up scene /opt/mujoco/example/warehouse_pushback.yaml --driver /probe/warehouse.py
 }

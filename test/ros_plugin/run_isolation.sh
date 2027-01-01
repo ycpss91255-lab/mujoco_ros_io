@@ -37,10 +37,10 @@ state_gid="$(docker exec "$simulator" stat -c %g "$mounted")"
 peer_user="$(peer_uid "$sim_uid"):$state_gid"
 docker run -d --cidfile "$state/peer.cid" "${docker_labels[@]}" --name "$name" --network host \
     --user "$peer_user" -e HOME=/tmp "${localhost_profile[@]}" -v "$state:/probe" ros:jazzy sleep 90
-docker exec "$simulator" bash -ec '
+docker exec -e ROS_DOMAIN_ID=73 "$simulator" bash -ec '
     source /opt/ros/jazzy/setup.bash
     export FASTRTPS_DEFAULT_PROFILES_FILE="$2/fastdds-localhost.xml"
-    export MJ_ROS_DISCOVERY_RANGE=SYSTEM_DEFAULT
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT
     export PYTHONPATH="$3/framework:$3${PYTHONPATH:+:$PYTHONPATH}"
     exec "$1" \
         "$2/isolation.py" simulate "$2" --ros-args \

@@ -67,6 +67,10 @@ class IsolationTest(unittest.TestCase):
         self.assertIn("Cross-NUC probe failed on peer", stderr)
         self.assertIn("peer failure", stderr)
 
+    def test_default_domain(self):
+        result = self.script("remote-isolation.sh", "")
+        self.assertIn("ROS_DOMAIN_ID=0", result.stdout)
+
     def test_probe_domain(self):
         result = self.script("remote-isolation.sh", "0", MJ_INTEGRATION_PEER_IMAGE="runtime")
         self.assertIn("ROS_DOMAIN_ID=0", result.stdout)

@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, Once,
+        Arc, Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -155,24 +155,6 @@ impl Bridge {
         velocity_topic: &str,
     ) -> PyResult<Self> {
         let context = Context::create().map_err(ros_error)?;
-        static LOG_DISCOVERY: Once = Once::new();
-        LOG_DISCOVERY.call_once(|| {
-            let requested = std::env::var("ROS_AUTOMATIC_DISCOVERY_RANGE").unwrap_or_default();
-            let discovery = if std::env::var("ROS_LOCALHOST_ONLY").as_deref() == Ok("1") {
-                "LOCALHOST"
-            } else {
-                match requested.as_str() {
-                    "" => "SUBNET",
-                    "OFF" | "LOCALHOST" | "SUBNET" | "SYSTEM_DEFAULT" => &requested,
-                    _ => "LOCALHOST",
-                }
-            };
-            let domain = std::env::var("ROS_DOMAIN_ID").unwrap_or_default();
-            let domain = if domain.is_empty() { "0" } else { &domain };
-            println!(
-                "[mujoco_ros_io] ROS_AUTOMATIC_DISCOVERY_RANGE={discovery} ROS_DOMAIN_ID={domain}"
-            );
-        });
         let mut node = Node::create(context.clone(), node_name, namespace).map_err(ros_error)?;
         let qos = QosProfile::default().keep_last(queue_size);
         let clock = clock_topic

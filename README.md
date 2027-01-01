@@ -54,6 +54,7 @@ MuJoCo v0.1.0-rc2 registers the `OutputHub` through `register_output`. The wareh
 ## Origin
 
 See [SOURCE.md](SOURCE.md) for the planned migration and the MuJoCo interface.
+See [intentional ROS interface differences](doc/PARITY.md) for a comparison with Isaac Sim and Gazebo.
 
 ## License
 

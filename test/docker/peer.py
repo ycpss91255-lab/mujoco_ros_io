@@ -20,7 +20,7 @@ if os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE"):
     assert not shm, shm
 seen = set()
 node.create_subscription(Clock, "/clock", lambda _: seen.add("clock"), 1)
-node.create_subscription(Imu, "/imu/data", lambda _: seen.add("imu"), qos_profile_sensor_data)
+node.create_subscription(Imu, "/imu/data", lambda msg: seen.add(msg.header.frame_id), qos_profile_sensor_data)
 publisher = node.create_publisher(Twist, "/cmd_vel", 1)
 command = Twist()
 command.linear.x = int(sys.argv[1]) * .008

@@ -2,7 +2,7 @@ set -euo pipefail
 topics=(/clock /joint_states)
 fields=(clock name)
 if [[ "$1" == hook ]]; then
-    topics+=(/camera_bot/camera/{color,depth}/{image_raw,camera_info}
+    topics+=(/robot_camera_{color,depth}/{image_raw,camera_info}
              /robot_chassis/{scan,points} /robot_imu/data)
     fields+=(header header header header header header header)
 fi

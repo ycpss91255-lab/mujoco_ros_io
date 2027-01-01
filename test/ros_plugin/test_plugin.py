@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -14,12 +15,15 @@ import pytest
 import rclpy
 from geometry_msgs.msg import Twist
 from mj_devkit.io import attach_io, load_io_plugin
-from mj_devkit.output import OutputHub
+from mj_devkit.output import OutputHub, setup_output
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, JointState
+
+
+SHARED_NAMES = {"color": "cam_color", "depth": "cam_depth", "lidar": "lidar", "imu": "imu"}
 
 
 @pytest.fixture
@@ -77,8 +81,8 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
     qos = QoSProfile(depth=1)
     peer.create_subscription(Clock, "/clock", clocks.append, qos)
     peer.create_subscription(JointState, "/joint_states", joints.append, qos)
-    peer.create_subscription(Image, "/camera/color/image_raw", images.append, qos)
-    peer.create_subscription(CameraInfo, "/camera/color/camera_info", calibrations.append, qos)
+    peer.create_subscription(Image, "/camera_color/image_raw", images.append, qos)
+    peer.create_subscription(CameraInfo, "/camera_color/camera_info", calibrations.append, qos)
     command = peer.create_publisher(JointState, "/joint_command", qos)
     pixels = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
     hub = OutputHub((("camera", "rgb", lambda: pixels),), lambda: None)
@@ -100,7 +104,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
             mujoco.mj_step(model, data)
             sim.publish_step(model, data)
 
-        topics = ("/clock", "/joint_states", "/camera/color/image_raw", "/camera/color/camera_info")
+        topics = ("/clock", "/joint_states", "/camera_color/image_raw", "/camera_color/camera_info")
         wait_for(peer, lambda: command.get_subscription_count() == 1
                  and all(peer.count_publishers(topic) == 1 for topic in topics), lambda: None)
         started = time.monotonic()
@@ -121,7 +125,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
         by_stamp = {stamp(message): message for message in calibrations}
         image = next(message for message in reversed(images) if stamp(message) in by_stamp)
         assert (image.encoding, image.height, image.width, image.step) == ("rgb8", 2, 3, 9)
-        assert image.header.frame_id == "camera_color_optical_frame"
+        assert image.header.frame_id == "camera_color"
         assert bytes(image.data) == pixels.tobytes()
         calibration = by_stamp[stamp(image)]
         assert calibration.header.frame_id == image.header.frame_id
@@ -184,10 +188,15 @@ def test_partial_joint_commands_before_one_step(monkeypatch, peer):
 
 @pytest.fixture
 def warehouse_model():
-    return mujoco.MjModel.from_xml_string("""
+    return chassis_model()
+
+
+def chassis_model(extra_body="", sensors=""):
+    return mujoco.MjModel.from_xml_string(f"""
         <mujoco>
           <worldbody>
             <camera name="robot_camera"/>
+            {extra_body}
             <body name="robot_left_wheel" pos="0 .2 0">
               <joint name="left"/><geom size=".1"/>
             </body>
@@ -195,6 +204,7 @@ def warehouse_model():
               <joint name="right"/><geom size=".1"/>
             </body>
           </worldbody>
+          {sensors}
           <actuator>
             <velocity name="robot_left_wheel_drive" joint="left" ctrlrange="-7 9"/>
             <velocity name="robot_right_wheel_drive" joint="right" ctrlrange="-8 10"/>
@@ -301,8 +311,8 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
     sim = SimpleNamespace(model=model, data=data, config=config)
     received = {}
     sensors = (
-        (Image, "depth", "/camera/depth/image_raw"),
-        (CameraInfo, "info", "/camera/depth/camera_info"),
+        (Image, "depth", "/camera_depth/image_raw"),
+        (CameraInfo, "info", "/camera_depth/camera_info"),
         (LaserScan, "scan", "/lidar/scan"),
         (PointCloud2, "cloud", "/lidar/points"),
         (Imu, "imu", "/imu/data"),
@@ -323,13 +333,14 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
                 assert (qos.history, qos.depth) == (HistoryPolicy.KEEP_LAST, 10), topic
         image, scan, cloud, imu = (received[name] for name in ("depth", "scan", "cloud", "imu"))
         assert (image.encoding, image.step) == ("32FC1", 8)
+        assert image.header.frame_id == received["info"].header.frame_id == "camera_depth"
         assert bytes(image.data) == depth.tobytes()
-        assert scan.header.frame_id == "lidar_lidar_frame"
+        assert scan.header.frame_id == "lidar"
         assert (scan.angle_min, scan.angle_increment, scan.angle_max) == pytest.approx((-0.5, 0.5, 0.5))
         assert list(scan.ranges) == [3.0, np.inf, 2.0]
         assert cloud.header.frame_id == scan.header.frame_id
         assert np.frombuffer(bytes(cloud.data), dtype=np.float32) == pytest.approx([1.0, 2.0, 3.0])
-        assert imu.header.frame_id == "imu_imu_frame"
+        assert imu.header.frame_id == "imu"
         assert (imu.header.stamp.sec, imu.header.stamp.nanosec) == (1, 250_000_000)
         assert imu.orientation.w == 1
         assert imu.linear_acceleration.z == pytest.approx(9.81)
@@ -568,7 +579,7 @@ def test_core_topics(peer, publish_clock):
 def test_chassis_topic_collision(warehouse_model, key, topic):
     from mujoco_ros_io import setup
 
-    with pytest.raises(ValueError, match=key):
+    with pytest.raises(SystemExit, match="/" + key.removesuffix("_topic")):
         setup(warehouse_model, mujoco.MjData(warehouse_model), {"core_io": {key: topic}}).close()
 
 
@@ -782,3 +793,213 @@ def test_one_write_per_wheel(monkeypatch, warehouse_model):
         assert callable(sim.apply_io_commands)
         sim.apply_io_commands()
         assert sorted(writes) == [(0, 3.0), (1, 6.0)]
+
+
+@pytest.mark.parametrize(("args", "image", "info"), [
+    ("-r __ns:=/robot1", "/robot1/front_color/image_raw", "/robot1/front_color/camera_info"),
+    ("-r /front_color/image_raw:=/video", "/video", "/front_color/camera_info"),
+    ("-p topics.front_color:=/cam/pixels", "/cam/pixels", "/cam/camera_info"),
+    ("-r __ns:=/bot -p topics.front_color:=/cam/raw -r /cam/raw:=/feed", "/feed", "/cam/camera_info"),
+])
+def test_sensor_args(monkeypatch, peer, args, image, info):
+    from mujoco_ros_io import setup
+
+    monkeypatch.setenv("MJ_ROS_ARGS", "--ros-args " + args)
+    model = mujoco.MjModel.from_xml_string('<mujoco><worldbody><camera name="front"/></worldbody></mujoco>')
+    hub = OutputHub((
+        ("front", "rgb", lambda: np.zeros((2, 3, 3), dtype=np.uint8)),
+        ("front", "depth", lambda: np.ones((2, 3), dtype=np.float32)),
+    ), lambda: None)
+    images, infos, depths = [], [], []
+    prefix = "/robot1" if "__ns:=/robot1" in args else "/bot" if "__ns:=/bot" in args else ""
+    peer.create_subscription(Image, image, images.append, 1)
+    peer.create_subscription(CameraInfo, info, infos.append, 1)
+    peer.create_subscription(Image, prefix + "/front_depth/image_raw", depths.append, 1)
+    plugin = setup(model, mujoco.MjData(model), None)
+    try:
+        plugin.register_output(hub)
+        wait_for(peer, lambda: images and infos and depths, lambda: hub.step(1.0))
+        assert images[0].header.frame_id == infos[0].header.frame_id == "front_color"
+        assert depths[0].header.frame_id == "front_depth"
+        assert (images[0].encoding, depths[0].encoding) == ("rgb8", "32FC1")
+        assert peer.count_publishers("/clock") == peer.count_publishers("/joint_states") == 1
+    finally:
+        plugin.close()
+
+
+@pytest.mark.parametrize(("sources", "args", "error"), [
+    ([("bad-name", "rgb")], "", "invalid sensor frame.*bad-name"),
+    ([("2bad", "imu")], "", "invalid sensor frame.*2bad"),
+    ([("eye", "rgb"), ("eye_color", "imu")], "", "duplicate sensor frame eye_color"),
+    ([("base", "lidar_2d"), ("base", "lidar_2d")], "", "duplicate sensor frame base"),
+    ([("a", "imu"), ("b", "imu")], "-r b/data:=a/data", "a.*Imu.*b.*Imu"),
+    ([("a", "rgb"), ("b", "depth")], "-p topics.b_depth:=/a_color/other", "camera_info.*a_color.*CameraInfo.*b_depth.*CameraInfo"),
+    ([("a", "imu")], "-r a/data:=/clock", "clock.*Imu"),
+    ([("a", "imu")], "-p topics.a:=/cmd_vel", "cmd_vel.*Imu"),
+    ([("a", "imu")], "-p topics.missing:=/test", "unknown sensor.*missing"),
+    ([("a", "imu")], "-p topics.a:=relative", "invalid MJ_ROS_ARGS assignment -p topics.a:=relative"),
+])
+def test_invalid_sensors(monkeypatch, sources, args, error):
+    from mujoco_ros_io import setup
+
+    monkeypatch.setenv("MJ_ROS_ARGS", "--ros-args " + args)
+    model = mujoco.MjModel.from_xml_string("<mujoco/>")
+    hub = Mock(sources=[(name, kind, None) for name, kind in sources])
+    with ExitStack() as cleanup, pytest.raises(SystemExit, match=error):
+        plugin = setup(model, mujoco.MjData(model), None)
+        cleanup.callback(plugin.close)
+        plugin.register_output(hub)
+    hub.register.assert_not_called()
+
+
+def shared_names(text):
+    return re.sub(r"\b(color|depth|lidar|imu)\b", lambda match: SHARED_NAMES[match[0]], text)
+
+
+SHARED_ERRORS = {
+    "-r imu/data:=/tf": "topic collision at /tf between /tf and imu (Imu)",
+    "-p topics.depth:=/color/image_raw": "topic collision at /color/image_raw between color (Image) and depth (Image)",
+    "-r /cmd_vel:=/clock": "topic collision at /clock between /clock and /cmd_vel",
+    "-p topics.lidar:=/x": "use topics.lidar.scan or topics.lidar.points for LiDAR lidar",
+    "-p topics.imu.scan:=/x": "unknown sensor overrides ['imu.scan']",
+    "-p topics.color:=relative": "invalid MJ_ROS_ARGS assignment -p topics.color:=relative",
+    "-p topics.nosuch:=/x": "unknown sensor overrides ['nosuch']",
+}
+
+
+SHARED_TOPICS = "/color/image_raw /color/camera_info /depth/image_raw /depth/camera_info /lidar/scan /lidar/points /imu/data"
+
+
+@pytest.mark.parametrize(("args", "expected"), [
+    ("", SHARED_TOPICS),
+    ("-r __node:=x", "starts, node name `x`"),
+    ("-r __name:=x", "starts, node name `x`"),
+    ("-r /cmd_vel:=/robot1/cmd_vel", "starts, velocity commands on `/robot1/cmd_vel`"),
+    ("-r /joint_command:=/robot1/joint_command", "starts, joint commands on `/robot1/joint_command`"),
+    ("-r /clock:=/sim/clock -r /joint_states:=/r1/joint_states -r /tf:=/r1/tf -r /tf_static:=/r1/tf_static",
+     "starts, all four moved, `/r1/tf_static` still transient_local"),
+    ("-r __ns:=/bot", "sensor topics under `/bot`, core topics unchanged"),
+    ("-r imu/data:=/tf", "fails, message names `imu` and `/tf`"),
+    ("-p topics.depth:=/color/image_raw", "fails, message names `depth` and `color`"),
+    ("-r /cmd_vel:=/clock", "fails, message names `/cmd_vel` and `/clock`"),
+    ("-p topics.lidar:=/x", "fails, message suggests `topics.lidar.scan` and `topics.lidar.points`"),
+    ("-p topics.lidar.scan:=/s -p topics.lidar.points:=/p", "`/s` and `/p`"),
+    ("-p topics.color:=/cam/raw", "`/cam/raw` and `/cam/camera_info`"),
+    ("-p topics.imu.scan:=/x", "fails (sub-keys are LiDAR only)"),
+    ("-p topics.color:=relative", "fails"),
+    ("-p topics.nosuch:=/x", "fails"),
+    ("-p topics.color:=/a/raw -p topics.color:=/b/raw", "`/b/raw` and `/b/camera_info`, last value wins"),
+], ids=[str(i) for i in range(1, 18)])
+def test_shared_ros_args(monkeypatch, peer, args, expected):
+    from mujoco_ros_io import setup
+
+    monkeypatch.setenv("MJ_ROS_ARGS", "--ros-args " + shared_names(args) if args else "")
+    model = chassis_model("""
+        <camera name="cam"/>
+        <body name="lidar"><site name="beam"/><site name="imu"/></body>
+    """, """
+        <sensor>
+          <rangefinder site="beam"/>
+          <accelerometer site="imu"/><gyro site="imu"/><framequat objtype="site" objname="imu"/>
+        </sensor>
+    """)
+    data = mujoco.MjData(model)
+    hub = setup_output(model=model, data=data, cameras=["cam"])
+    names = re.findall(r"`([^`]+)`", shared_names(expected))
+    with ExitStack() as cleanup:
+        cleanup.callback(hub.close)
+
+        def start():
+            plugin = setup(model, data, None)
+            cleanup.callback(plugin.close)
+            plugin.register_output(hub)
+            return plugin
+
+        if expected.startswith("fails"):
+            with pytest.raises(SystemExit) as error:
+                start()
+            assert str(error.value) == "ros_io error: " + shared_names(SHARED_ERRORS[args])
+            for name in names:
+                assert name in str(error.value)
+            return
+        plugin = start()
+        if "node name" in expected:
+            wait_for(peer, lambda: names[0] in peer.get_node_names(), lambda: None)
+        elif "commands on" in expected:
+            if "velocity" in expected:
+                message = Twist()
+                message.linear.x = 0.4
+            else:
+                message = JointState(name=["left"], velocity=[5.0])
+            publisher = peer.create_publisher(type(message), names[0], 1)
+
+            def step():
+                publisher.publish(message)
+                plugin.get_joint_commands()
+
+            wait_for(peer, lambda: data.ctrl[0] == 5.0, step)
+        elif "all four" in expected:
+            clocks, states = [], []
+            peer.create_subscription(Clock, "/sim/clock", clocks.append, 1)
+            peer.create_subscription(JointState, "/r1/joint_states", states.append, 1)
+            publish_step = plugin.publish_step
+            data.time = 1.0
+            wait_for(peer, lambda: clocks and states, lambda: publish_step(model, data))
+            assert clocks[0].clock == states[0].header.stamp
+            assert clocks[0].clock.sec == 1
+            assert all(peer.count_publishers(topic) == 0 for topic in ("/clock", "/joint_states", "/r1/tf", "/r1/tf_static"))
+        else:
+            if expected == SHARED_TOPICS:
+                names = shared_names(expected).split()
+            elif "core topics unchanged" in expected:
+                names = [names[0] + topic for topic in shared_names(SHARED_TOPICS).split()]
+                names.extend(["/clock", "/joint_states"])
+                wait_for(peer, lambda: peer.count_subscribers("/cmd_vel") == peer.count_subscribers("/joint_command") == 1,
+                         lambda: None)
+            wait_for(peer, lambda: all(peer.count_publishers(name) == 1 for name in names), lambda: None)
+
+
+@pytest.mark.parametrize(("args", "sources", "message"), [
+    ("--ros-args '", [], "invalid MJ_ROS_ARGS: No closing quotation"),
+    ("-r a:=b", [], "MJ_ROS_ARGS expects --ros-args followed by -r or -p assignments"),
+    ("--ros-args -r __ns:=bad -p topics.imu:=bad", [], "invalid MJ_ROS_ARGS assignment -r __ns:=bad"),
+    ("--ros-args -x a:=b", [], "invalid MJ_ROS_ARGS assignment -x a:=b"),
+    ("--ros-args -r /cmd_vel:=/clock", [], "topic collision at /clock between /clock and /cmd_vel"),
+    ("--ros-args -p topics.lidar:=/x", [("lidar", "lidar_2d")],
+     "use topics.lidar.scan or topics.lidar.points for LiDAR lidar"),
+    ("--ros-args -p topics.z:=/x -p topics.imu.scan:=/y", [("imu", "imu")],
+     "unknown sensor overrides ['imu.scan', 'z']"),
+    ("", [("bad-name", "imu")], "invalid sensor frame 'bad-name'"),
+    ("", [("imu", "imu"), ("imu", "imu")], "duplicate sensor frame imu"),
+    ("--ros-args -p 'topics.a:=中\n\t\r\\\x01\x7f\x85\x9f\u2028\u2029'",
+     [], r"invalid MJ_ROS_ARGS assignment -p topics.a:=中\n\t\r\\\x01\x7f\x85\x9f\u2028\u2029"),
+    ("--ros-args -p 'topics.a\\b\n\x85:=/x'", [], r"unknown sensor overrides ['a\\b\n\x85']"),
+    ("--ros-args -r lidar/points:=lidar/scan", [("lidar", "lidar_2d"), ("lidar", "lidar_3d")],
+     "topic collision at /lidar/scan between lidar.scan (LaserScan) and lidar.points (PointCloud2)"),
+])
+def test_ros_args_stderr(args, sources, message):
+    script = f"""
+import mujoco
+from types import SimpleNamespace
+from mujoco_ros_io import setup
+
+model = mujoco.MjModel.from_xml_string("<mujoco/>")
+plugin = setup(model, mujoco.MjData(model), None)
+plugin.register_output(SimpleNamespace(sources={[(name, kind, None) for name, kind in sources]!r}))
+"""
+    result = subprocess.run([sys.executable, "-c", script], env={**os.environ, "MJ_ROS_ARGS": args},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert result.stderr == f"ros_io error: {message}\n"
+
+
+def test_discovery_info_on_stdout():
+    result = subprocess.run([sys.executable, "-c", """
+import mujoco
+from mujoco_ros_io import setup
+
+model = mujoco.MjModel.from_xml_string("<mujoco/>")
+setup(model, mujoco.MjData(model), None).close()
+"""], env={**os.environ, "MJ_ROS_ARGS": "", "ROS_DOMAIN_ID": "73"}, capture_output=True, text=True, check=True)
+    assert "ROS_AUTOMATIC_DISCOVERY_RANGE=" in result.stdout
+    assert "ROS_DOMAIN_ID=73" in result.stdout

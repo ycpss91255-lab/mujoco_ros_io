@@ -36,7 +36,7 @@ for field, ylabel, name in (("publish_interval_hz", "Publish rate (Hz)", "rate")
             times = sorted(bins)
             readings = [sum(bins[second]) / len(bins[second]) for second in times]
         axis.plot(times, readings, marker=".", label="1 s count" if name == "rate" else "1 s mean")
-        axis.set_title(topic.replace("/camera_bot/camera/", "/camera/"), fontsize=9)
+        axis.set_title(topic, fontsize=9)
         axis.grid(alpha=.25)
         axis.legend(loc="best", fontsize=7)
     fig.supxlabel("Elapsed wall time (s)")

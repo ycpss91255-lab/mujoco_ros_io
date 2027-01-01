@@ -141,7 +141,7 @@ impl Drop for Bridge {
 #[pymethods]
 impl Bridge {
     #[new]
-    #[pyo3(signature = (chassis, targets, states_topic, command_topic, queue_size, clock_topic, command_depth))]
+    #[pyo3(signature = (chassis, targets, states_topic, command_topic, queue_size, clock_topic, command_depth, namespace, node_name, velocity_topic))]
     fn new(
         chassis: bool,
         targets: Targets,
@@ -150,6 +150,9 @@ impl Bridge {
         queue_size: usize,
         clock_topic: Option<&str>,
         command_depth: usize,
+        namespace: &str,
+        node_name: &str,
+        velocity_topic: &str,
     ) -> PyResult<Self> {
         let context = Context::create().map_err(ros_error)?;
         static LOG_DISCOVERY: Once = Once::new();
@@ -166,12 +169,11 @@ impl Bridge {
             };
             let domain = std::env::var("ROS_DOMAIN_ID").unwrap_or_default();
             let domain = if domain.is_empty() { "0" } else { &domain };
-            r2r::log_info!(
-                "mujoco_ros_io",
-                "ROS_AUTOMATIC_DISCOVERY_RANGE={discovery} ROS_DOMAIN_ID={domain}"
+            println!(
+                "[mujoco_ros_io] ROS_AUTOMATIC_DISCOVERY_RANGE={discovery} ROS_DOMAIN_ID={domain}"
             );
         });
-        let mut node = Node::create(context.clone(), "mujoco_ros_io", "").map_err(ros_error)?;
+        let mut node = Node::create(context.clone(), node_name, namespace).map_err(ros_error)?;
         let qos = QosProfile::default().keep_last(queue_size);
         let clock = clock_topic
             .map(|topic| node.create_publisher(topic, qos.clone()))
@@ -190,7 +192,7 @@ impl Bridge {
         };
         let mut cmd_vel = if chassis {
             Some(
-                node.subscribe::<Twist>("/cmd_vel", qos.keep_last(1))
+                node.subscribe::<Twist>(velocity_topic, qos.keep_last(1))
                     .map_err(ros_error)?,
             )
         } else {
@@ -302,7 +304,7 @@ impl Bridge {
         })
     }
 
-    #[pyo3(signature = (name, kind, topic, frame, vertical_fov=None))]
+    #[pyo3(signature = (name, kind, topic, frame, vertical_fov=None, info_topic=None))]
     fn add_sensor(
         &mut self,
         name: String,
@@ -310,6 +312,7 @@ impl Bridge {
         topic: &str,
         frame: String,
         vertical_fov: Option<f64>,
+        info_topic: Option<&str>,
     ) -> PyResult<()> {
         let key = (name, kind);
         let sensors = &mut self
@@ -330,6 +333,7 @@ impl Bridge {
             topic,
             frame,
             vertical_fov,
+            info_topic,
         )?;
         sensors.insert(key, sensor);
         Ok(())

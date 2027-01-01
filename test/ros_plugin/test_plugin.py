@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import subprocess
@@ -64,6 +65,9 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
             <velocity joint="v" kv="5"/>
             <motor joint="e"/>
             <general joint="unsupported" {unsupported_gain}/>
+            <general joint="p" gainprm="5" biastype="affine" biasprm="0 -3 0"/>
+            <position joint="p" kp="5" timeconst=".1" gear="2"/>
+            <motor joint="e" gear="-2"/>
           </actuator>
         </mujoco>
     """)
@@ -81,9 +85,10 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
     sim.output = hub
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
+        assert callable(sim.apply_io_commands)
         publisher = sim.publisher
         msg = JointState(
-            name=["p", "v", "e", "unsupported"],
+            name=["unsupported", "p", "v", "e"],
             position=[0.1] * 4,
             velocity=[0.2] * 4,
             effort=[0.3] * 4,
@@ -91,6 +96,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
 
         def step():
             command.publish(msg)
+            sim.apply_io_commands()
             mujoco.mj_step(model, data)
             sim.publisher.publish(model, data)
 
@@ -100,7 +106,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
         started = time.monotonic()
         for effort in (0.3, 0.4, 0.5):
             msg.effort = [effort] * 4
-            wait_for(peer, lambda: np.allclose(data.ctrl, [0.1, 0.2, effort, 0.0]), step)
+            wait_for(peer, lambda: np.allclose(data.ctrl, [0.1, 0.2, effort, 0.0, 0.0, 0.1, effort]), step)
         warning = "ignoring command to joint unsupported: unsupported actuator"
         warnings = capfd.readouterr().err.count(warning)
         assert 1 <= warnings <= 1 + int(time.monotonic() - started)
@@ -126,7 +132,7 @@ def test_hook_round_trip(monkeypatch, peer, capfd, unsupported_gain):
     publisher.close()
 
 
-def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
+def test_partial_joint_commands_before_one_step(monkeypatch, peer):
     monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
     model = mujoco.MjModel.from_xml_string("""
         <mujoco>
@@ -150,28 +156,29 @@ def test_partial_joint_commands_before_one_publish(monkeypatch, peer):
 
             def step():
                 publisher.publish(warmup)
-                sim.publisher.publish(model, data)
+                sim.apply_io_commands()
 
             wait_for(peer, lambda: data.ctrl[index] == 0.5, step)
         time.sleep(0.05)
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         data.ctrl[:] = 0
         for publisher, name, value in ((first, "a", 0.1), (second, "b", 0.2)):
             publisher.publish(JointState(name=[name], position=[value]))
             assert publisher.wait_for_all_acked(Duration(seconds=2))
             time.sleep(0.05)
-        assert data.ctrl == pytest.approx([0.0, 0.0])
         sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.1, 0.2])
         data.ctrl[:] = 0
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.0, 0.0])
 
         first.publish(JointState(name=["a"], position=[0.3]))
         first.publish(JointState(name=["b"], position=[0.4]))
         assert first.wait_for_all_acked(Duration(seconds=2))
         time.sleep(0.05)
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.3, 0.4])
 
 
@@ -210,27 +217,29 @@ def test_warehouse_twist_timeout(monkeypatch, peer, warehouse_model):
 
         data.ctrl[:] = 1
         sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([1.0, 1.0])
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.0, 0.0])
 
         wait_for(peer, lambda: publisher.get_subscription_count() == 1, lambda: None)
         wait_for(peer, lambda: peer.count_subscribers("/joint_command") == 1, lambda: None)
         def step():
             publisher.publish(twist)
-            sim.publisher.publish(model, data)
+            sim.apply_io_commands()
 
         wait_for(peer, lambda: np.allclose(data.ctrl, [4.0, 6.0]), step)
         deadline = time.monotonic() + 0.1
         while time.monotonic() < deadline:
             peer.executor.spin_once(timeout_sec=0.02)
-            sim.publisher.publish(model, data)
+            sim.apply_io_commands()
         data.time = 0.49
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([4.0, 6.0])
         data.time = 0.5
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.0, 0.0])
         data.ctrl[:] = 2
-        sim.publisher.publish(model, data)
+        sim.apply_io_commands()
         assert data.ctrl == pytest.approx([0.0, 0.0])
 
 
@@ -259,7 +268,7 @@ def test_warehouse_twist_clamps_wheel_ctrlrange(
 
         def step():
             publisher.publish(twist)
-            sim.publisher.publish(model, data)
+            sim.apply_io_commands()
 
         wait_for(peer, lambda: np.any(data.ctrl != 0), step)
         assert data.ctrl == pytest.approx(expected)
@@ -530,3 +539,131 @@ def test_chassis_topic_collision(warehouse_model, key, topic):
 
     with pytest.raises(ValueError, match=key):
         setup(warehouse_model, mujoco.MjData(warehouse_model), {"core_io": {key: topic}}).close()
+
+
+@pytest.mark.parametrize("mode", ["stream", "headless"])
+def test_commands_once_before_each_step(monkeypatch, tmp_path, mode):
+    import mjviz
+    import mjviz.__main__
+    import mujoco_ros_io
+
+    entry = tmp_path / "step.xml"
+    entry.write_text("""
+        <mujoco>
+          <option timestep=".0625"/>
+          <worldbody><body><joint name="j"/><geom size=".1"/></body></worldbody>
+          <actuator><motor joint="j"/></actuator>
+        </mujoco>
+    """)
+    monkeypatch.setenv("MJ_MODEL", str(entry))
+    monkeypatch.setenv("MJ_WS_RATE_HZ", "1")
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    bridge = Mock()
+    bridge.commands.side_effect = lambda now, track: ([(0, 1 + now)], None)
+    monkeypatch.setattr(mujoco_ros_io, "Bridge", lambda *args: bridge)
+    observed = []
+    step = mujoco.mj_step
+
+    def record(model, data):
+        observed.append(data.ctrl[0])
+        step(model, data)
+
+    monkeypatch.setattr(mujoco, "mj_step", record)
+    if mode == "stream":
+        sim = mjviz.Simulation(mjviz.Config.from_env())
+        with sim.open_io():
+            asyncio.run(sim.run(lambda: sim.physics_step >= 6))
+    else:
+        monkeypatch.setattr(sys, "argv", ["mj-up", "headless", "--steps", "6"])
+        mjviz.__main__.main()
+    assert observed == [1 + i / 16 for i in range(6)]
+    assert bridge.commands.call_count == 6
+    assert bridge.publish_state.call_count == (1 if mode == "stream" else 6)
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_wheel_priority_and_invalid_values(monkeypatch, peer, warehouse_model, capfd, configured):
+    from mj_devkit.scene import Chassis
+
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    model = warehouse_model
+    model.actuator_gear[:, 0] = [2, -2]
+    data = mujoco.MjData(model)
+    chassis = Chassis("robot_left_wheel_drive", "robot_right_wheel_drive", 0.08, 0.4)
+    sim = SimpleNamespace(model=model, data=data,
+                          config=SimpleNamespace(chassis=chassis if configured else None))
+    velocity = peer.create_publisher(Twist, "/cmd_vel", 1)
+    joints = peer.create_publisher(JointState, "/joint_command", 1)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        assert callable(sim.apply_io_commands)
+        wait_for(peer, lambda: velocity.get_subscription_count() == joints.get_subscription_count() == 1,
+                 lambda: None)
+        twist = Twist()
+        twist.linear.x = 0.4
+        twist.angular.z = 0.4
+        velocity.publish(twist)
+        wait_for(peer, lambda: np.allclose(data.ctrl, [4.0, 6.0]), sim.apply_io_commands)
+        velocity.publish(twist)
+        joints.publish(JointState(name=["left", "right"], velocity=[3.0, float("nan")]))
+        for publisher in (velocity, joints):
+            assert publisher.wait_for_all_acked(Duration(seconds=2))
+        warnings = []
+        wait_for(peer, lambda: "missing or non-finite value" in "".join(warnings),
+                 lambda: warnings.append(capfd.readouterr().err))
+        sim.apply_io_commands()
+        assert data.ctrl == pytest.approx([3.0, 6.0])
+        sim.publisher.publish(model, data)
+        assert data.ctrl == pytest.approx([3.0, 6.0])
+        sim.apply_io_commands()
+        assert data.ctrl == pytest.approx([4.0, 6.0])
+
+
+def test_invalid_twist_warns_without_refreshing_timeout(monkeypatch, peer, warehouse_model, capfd):
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    data = mujoco.MjData(warehouse_model)
+    sim = SimpleNamespace(model=warehouse_model, data=data, config=SimpleNamespace(chassis=None))
+    velocity = peer.create_publisher(Twist, "/cmd_vel", 1)
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        wait_for(peer, lambda: velocity.get_subscription_count() == 1, lambda: None)
+        twist = Twist()
+        twist.linear.x = 0.4
+        twist.angular.z = 0.4
+        velocity.publish(twist)
+        assert velocity.wait_for_all_acked(Duration(seconds=2))
+        wait_for(peer, lambda: np.allclose(data.ctrl, [4.0, 6.0]), sim.apply_io_commands)
+        twist.linear.x = float("inf")
+        velocity.publish(twist)
+        assert velocity.wait_for_all_acked(Duration(seconds=2))
+        warnings = []
+        wait_for(peer, lambda: "non-finite /cmd_vel" in "".join(warnings),
+                 lambda: warnings.append(capfd.readouterr().err))
+        data.time = 0.49
+        sim.apply_io_commands()
+        assert data.ctrl == pytest.approx([4.0, 6.0])
+        data.time = 0.5
+        sim.apply_io_commands()
+        assert data.ctrl == pytest.approx([0.0, 0.0])
+
+
+def test_one_write_per_wheel(monkeypatch, warehouse_model):
+    import mujoco_ros_io
+
+    monkeypatch.setenv("MJ_IO_PLUGIN", "mujoco_ros_io:setup")
+    bridge = Mock()
+    bridge.commands.return_value = ([(0, 3.0)], (4.0, 6.0))
+    monkeypatch.setattr(mujoco_ros_io, "Bridge", lambda *args: bridge)
+    writes = []
+
+    class Controls:
+        def __setitem__(self, index, value):
+            writes.append((index, value))
+
+    data = SimpleNamespace(time=0.0, ctrl=Controls())
+    sim = SimpleNamespace(model=warehouse_model, data=data, config=SimpleNamespace(chassis=None))
+    with ExitStack() as cleanup:
+        attach_io(sim, cleanup.callback)
+        assert callable(sim.apply_io_commands)
+        sim.apply_io_commands()
+        assert sorted(writes) == [(0, 3.0), (1, 6.0)]

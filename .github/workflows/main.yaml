@@ -83,7 +83,7 @@ jobs:
           source "$HOME/.cargo/env"
           python3 -m venv --system-site-packages "$RUNNER_TEMP/plugin-venv"
           source "$RUNNER_TEMP/plugin-venv/bin/activate"
-          python -m pip install maturin patchelf pytest mujoco==3.12.0
+          python -m pip install maturin patchelf pytest aiohttp mujoco==3.12.0
           bash test/ros_plugin/run.sh "$GITHUB_WORKSPACE/.mujoco-source"
 
   docker-smoke:

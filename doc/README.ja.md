@@ -54,6 +54,7 @@ MuJoCo v0.1.0-rc2 は `register_output` で `OutputHub` を登録します。倉
 ## 出典
 
 移行計画と MuJoCo のインターフェースは [SOURCE.md](../SOURCE.md) を参照してください。
+Isaac Sim や Gazebo と異なる仕様を採用した理由は、[ROS インターフェースの違い](PARITY.md)を参照してください。
 
 ## ライセンス
 

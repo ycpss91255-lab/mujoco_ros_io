@@ -54,6 +54,7 @@ MuJoCo v0.1.0-rc2 通过 `register_output` 注册 `OutputHub`。仓库场景的�
 ## 来源
 
 迁移计划和 MuJoCo 接口见 [SOURCE.md](../SOURCE.md)。
+[ROS 接口差异](PARITY.md)介绍本项目与 Isaac Sim 和 Gazebo 有哪些不同，以及保留这些差异的原因。
 
 ## 许可证
 

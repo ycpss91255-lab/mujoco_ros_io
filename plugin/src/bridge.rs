@@ -100,7 +100,7 @@ impl Pending {
 }
 
 struct Publishers {
-    clock: Publisher<Clock>,
+    clock: Option<Publisher<Clock>>,
     joints: Publisher<JointState>,
     sensors: HashMap<(String, String), Sensor>,
 }
@@ -141,7 +141,16 @@ impl Drop for Bridge {
 #[pymethods]
 impl Bridge {
     #[new]
-    fn new(chassis: bool, targets: Targets) -> PyResult<Self> {
+    #[pyo3(signature = (chassis, targets, states_topic, command_topic, queue_size, clock_topic, command_depth))]
+    fn new(
+        chassis: bool,
+        targets: Targets,
+        states_topic: &str,
+        command_topic: &str,
+        queue_size: usize,
+        clock_topic: Option<&str>,
+        command_depth: usize,
+    ) -> PyResult<Self> {
         let context = Context::create().map_err(ros_error)?;
         static LOG_DISCOVERY: Once = Once::new();
         LOG_DISCOVERY.call_once(|| {
@@ -163,24 +172,25 @@ impl Bridge {
             );
         });
         let mut node = Node::create(context.clone(), "mujoco_ros_io", "").map_err(ros_error)?;
-        let qos = QosProfile::default().keep_last(1);
-        let clock = node
-            .create_publisher("/clock", qos.clone())
+        let qos = QosProfile::default().keep_last(queue_size);
+        let clock = clock_topic
+            .map(|topic| node.create_publisher(topic, qos.clone()))
+            .transpose()
             .map_err(ros_error)?;
         let joints = node
-            .create_publisher("/joint_states", qos.clone())
+            .create_publisher(states_topic, qos.clone())
             .map_err(ros_error)?;
         let mut joint_command = if targets.is_empty() {
             None
         } else {
             Some(
-                node.subscribe::<JointState>("/joint_command", qos.clone().keep_last(32))
+                node.subscribe::<JointState>(command_topic, qos.clone().keep_last(command_depth))
                     .map_err(ros_error)?,
             )
         };
         let mut cmd_vel = if chassis {
             Some(
-                node.subscribe::<Twist>("/cmd_vel", qos)
+                node.subscribe::<Twist>("/cmd_vel", qos.keep_last(1))
                     .map_err(ros_error)?,
             )
         } else {
@@ -281,10 +291,9 @@ impl Bridge {
             .get_mut()
             .unwrap();
         py.allow_threads(move || {
-            publishers
-                .clock
-                .publish(&Clock { clock })
-                .map_err(ros_error)?;
+            if let Some(publisher) = &publishers.clock {
+                publisher.publish(&Clock { clock }).map_err(ros_error)?;
+            }
             publishers.joints.publish(&joints).map_err(ros_error)
         })
     }

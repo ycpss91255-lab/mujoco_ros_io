@@ -20,6 +20,10 @@ class RollupTest(unittest.TestCase):
         instructions = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
         self.assertFalse([line for line in instructions if "|| true" in line])
 
+    def test_isolation_in_ci(self):
+        steps = self.jobs["workflow-test"]["steps"]
+        self.assertIn("python3 test/integration/test_isolation.py -v", [s.get("run") for s in steps])
+
     def test_rollup_precedes_publication(self):
         self.assertIn("ci-rollup", self.jobs)
         rollup = self.jobs["ci-rollup"]

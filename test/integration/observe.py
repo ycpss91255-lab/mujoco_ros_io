@@ -131,24 +131,35 @@ def measure(node, args):
         node.destroy_subscription(subscription)
 
 
-def isolate(node, domain):
+def probe(node, domain, drive):
     assert node.context.get_domain_id() == domain
     publisher = node.create_publisher(Twist, "/cmd_vel", 1)
+    if drive:
+        discover(node, STATE)
+        print("Discovered", sorted(STATE))
+    matched = False
     message = Twist()
     message.linear.x = 0.8
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        for topic in STATE | SENSORS:
-            assert not node.get_publishers_info_by_topic(topic), f"Discovered {topic}"
-        assert publisher.get_subscription_count() == 0, "Isolated /cmd_vel matched a subscriber"
+        if drive:
+            matched |= publisher.get_subscription_count() > 0
+        else:
+            for topic in STATE | SENSORS:
+                assert not node.get_publishers_info_by_topic(topic), f"Discovered {topic}"
+            assert publisher.get_subscription_count() == 0, "Isolated /cmd_vel matched a subscriber"
         publisher.publish(message)
         rclpy.spin_once(node, timeout_sec=0.05)
+    if drive:
+        assert matched, "No /cmd_vel subscriber"
+        print(f"Domain {domain} matched /cmd_vel")
+        return
     print(f"Domain {domain} found no simulator publishers or /cmd_vel subscribers")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("hook", "main", "isolate"))
+    parser.add_argument("mode", choices=("hook", "main", "isolate", "drive"))
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--minimum-fraction", type=float, default=0.9)
     parser.add_argument("--domain", type=int)
@@ -157,8 +168,8 @@ def main():
     rclpy.init(args=[])
     node = rclpy.create_node("mujoco_integration_observer")
     try:
-        if args.mode == "isolate":
-            isolate(node, args.domain)
+        if args.mode in ("isolate", "drive"):
+            probe(node, args.domain, args.mode == "drive")
         else:
             measure(node, args)
     finally:

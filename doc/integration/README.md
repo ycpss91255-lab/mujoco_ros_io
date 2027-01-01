@@ -6,31 +6,33 @@
 checkout 到 `MUJOCO_CHECKOUT`，並分別以 `hook` 及 `main` 作為 `VARIANT` 執行。
 
 ```bash
+source test/docker/env.sh
 TEST_TOOLS_IMAGE=ghcr.io/ycpss91255-lab/test-tools:v0.43.0-rc9
-docker build --target stream \
+docker_build --target stream \
   --label "org.opencontainers.image.revision=$(git -C "$MUJOCO_CHECKOUT" rev-parse HEAD)" \
   --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
   -t "mujoco-stream:$VARIANT" "$MUJOCO_CHECKOUT"
-docker build --target runtime \
+docker_build --target runtime \
   --build-arg "TEST_TOOLS_IMAGE=$TEST_TOOLS_IMAGE" \
   --build-arg "MUJOCO_IMAGE=mujoco-stream:$VARIANT" -t "mujoco-ros-io:$VARIANT" .
 ```
 
-本機整合腳本沿用 README 的 `MUJOCO_ROS_IO_DOCKER_LABELS`。遠端探針讀取遠端環境的設定。
-
-在模擬所在 NUC 執行。跨機探針需要從該 NUC 以非互動 SSH 連到第二台 NUC，且
+在模擬所在 NUC 執行。hook 必須指定第四個參數或設定 `MJ_INTEGRATION_REMOTE_HOST`。
+main 不執行跨機探針。各端可用 `MUJOCO_ROS_IO_DOCKER_LABELS` 提供以空白分隔的
+`key=value` 清單，預設不加標籤。run.sh 會將標籤轉送到 peer。分別登入時需在兩端各自設定。
+跨機探針需要從該 NUC 以非互動 SSH 連到第二台 NUC，且
 第二台需能執行 Docker。在兩台 NUC 之間登入時使用 `ssh -A` 轉送已載入金鑰的
 SSH agent，或在模擬所在 NUC 設定可直接登入第二台的金鑰。若模擬所在 NUC 無法
 解析第二台的 SSH 別名，請使用可解析的目標作為第四個參數，或以
 `MJ_INTEGRATION_SSH_CONFIG` 指定包含別名與 HostName 的 SSH 設定。建議先從
-模擬所在 NUC 執行 `ssh -F "$MJ_INTEGRATION_SSH_CONFIG" -o BatchMode=yes core.cyc-nuc-004 hostname`
+模擬所在 NUC 執行 `ssh -F "$MJ_INTEGRATION_SSH_CONFIG" -o BatchMode=yes cyc-nuc-002 hostname`
 （使用預設 SSH 設定時省略 `-F`）。遠端只需 Bash 與 Docker。單獨執行探針時，
 可在第二台的 checkout 執行 `bash test/integration/remote-isolation.sh`。
 
 ```bash
-just integration run hook mujoco-ros-io:hook evidence-hook core.cyc-nuc-004
+just integration run hook mujoco-ros-io:hook evidence-hook cyc-nuc-002
 just integration run main mujoco-ros-io:main evidence-main
-MJ_INTEGRATION_RATE=60 just integration run hook mujoco-ros-io:hook evidence-hook-60 core.cyc-nuc-004
+MJ_INTEGRATION_RATE=60 just integration run hook mujoco-ros-io:hook evidence-hook-60 cyc-nuc-002
 just integration plot mujoco-ros-io:hook evidence-hook
 ```
 
@@ -44,9 +46,48 @@ ROS 訂閱回呼的 wall time。模擬時間偏差是訊息 header stamp 減去�
 
 測試在 warehouse 場景的暫存副本中新增 IMU 的 frame quaternion 和三個測試用 actuator。
 控制檢查讀取 `data.ctrl`、輪速及托盤位置。模擬容器使用與部署相同的 host network 和 host IPC。
-同機 domain 0/SUBNET 及另一台 NUC 的 domain 73/SUBNET 探針都要成功隔離。
-完成後另起一個 host network 模擬容器，明確設定 `MJ_ROS_DISCOVERY_RANGE=SUBNET`。
-此時同一跨機探針必須偵測到 `/clock`。兩個模擬容器依序執行，紀錄各自保存在證據目錄。
+同機 domain 0/SUBNET 及另一台 NUC 的 domain 73、0/SUBNET 都須隔離。
+跨機探針列出 topic，連續五秒傳送 `/cmd_vel`，檢查模擬器的發佈者和命令訂閱者。
+每次探測期間，模擬時間必須前進，左右輪控制值須為零，輪速絕對值須小於 0.01 rad/s。
+另起 `MJ_ROS_DISCOVERY_RANGE=SUBNET` 模擬器做正向對照，domain 73 探針必須看到
+`/clock`、`/joint_states` 並匹配 `/cmd_vel`，且兩輪須同時收到控制並超過 1 rad/s。
+紀錄存於 `isolation-other-nuc.log`、`isolation-other-nuc-0.log` 和 `positive-control/remote.log`。
+
+## 兩台 NUC 無法互相登入時
+
+從工作站分別登入兩端，在相同版本的 checkout 執行以下步驟。只驗證隔離時，
+可直接用已發布的映像，無須建置或量測頻率。在模擬端（例如 cyc-nuc-001）
+將 `IMAGE` 設為待驗證的映像 digest，先用空的 `discovery` 陣列啟動。
+此處使用 rootless Docker，保留映像預設使用者。只在私人工作目錄中開放新建的證據目錄供容器寫入。
+
+```bash
+source test/docker/env.sh
+discovery=()
+out=$(mktemp -d "$PWD/run.XXXXXX")
+chmod 777 "$out"
+id=$(docker run -d --init "${docker_labels[@]}" --network host --ipc host \
+  -v "$PWD/test/integration:/probe:ro" \
+  -v "$out:/evidence" -e MJ_INTEGRATION_MODE=hook -e MJ_INTEGRATION_VIDEO_MODE=viewer-only \
+  -e MJ_WS_RATE_HZ=10 -e MJ_WS_PORT=35930 "${discovery[@]}" "$IMAGE" mj-up scene \
+  /opt/mujoco/example/warehouse_pushback.yaml --driver /probe/warehouse.py)
+```
+
+待 `controls.csv` 持續增加後，每次探測前在模擬端執行
+`offset=$(( $(wc -l < "$out/controls.csv") - 1 ))`。在 peer（例如 cyc-nuc-002）
+依序執行下列兩個指令，每次結束後都回到模擬端執行
+`python3 test/integration/wheels.py isolate "$out/controls.csv" "$offset"`。
+探針預設用 `ros:jazzy`，可用 `MJ_INTEGRATION_PEER_IMAGE` 指定含 ROS CLI 及 rclpy 的映像 digest。
+
+```bash
+bash test/integration/remote-isolation.sh 73 isolate
+bash test/integration/remote-isolation.sh 0 isolate
+```
+
+用 `docker rm -f "$id"` 停止預設模擬器，改用 `discovery=(-e MJ_ROS_DISCOVERY_RANGE=SUBNET)` 和新的證據目錄重啟。
+重新取得 offset，在 peer 執行 `bash test/integration/remote-isolation.sh 73 drive`，
+回模擬端執行 `python3 test/integration/wheels.py drive "$out/controls.csv" "$offset"` 後停止模擬器。
+
+## 錄影
 
 ```bash
 just integration video mujoco-ros-io:hook evidence-video

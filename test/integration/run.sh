@@ -4,7 +4,10 @@ mode="${1:?Specify hook or main}"
 image="${2:?Specify the ROS layer image}"
 output="$(realpath -m "${3:?Specify a new evidence directory}")"
 rate="${MJ_INTEGRATION_RATE:-20}"
-remote="${4:-${MJ_INTEGRATION_REMOTE_HOST:-core.cyc-nuc-004}}"
+remote="${4:-${MJ_INTEGRATION_REMOTE_HOST:-}}"
+if [[ "$mode" == hook ]]; then
+    : "${remote:?Specify a peer or set MJ_INTEGRATION_REMOTE_HOST}"
+fi
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10)
 if [[ -n "${MJ_INTEGRATION_SSH_CONFIG:-}" ]]; then
     ssh_options+=(-F "$(realpath -e "$MJ_INTEGRATION_SSH_CONFIG")")
@@ -43,21 +46,12 @@ stop_sim() {
 cleanup() {
     local result=$?
     if [[ -n "$sim" ]]; then stop_sim "$sim" "$output/sim.log" || result=1; fi
-    if [[ -n "$control" ]]; then stop_sim "$control" "$output/negative-control/sim.log" || result=1; fi
+    if [[ -n "$control" ]]; then stop_sim "$control" "$output/positive-control/sim.log" || result=1; fi
     exit "$result"
 }
 trap cleanup EXIT
 
-remote_probe() {
-    tar -C .. -cf - integration/{observe.py,isolate.sh,remote-isolation.sh} docker/env.sh |
-        ssh "${ssh_options[@]}" "$remote" 'set -eu
-            mkdir -p ~/mujoco_ros_io-4
-            scratch=$(mktemp -d ~/mujoco_ros_io-4/isolation.XXXXXX)
-            trap "rm -rf -- \"$scratch\"" EXIT
-            tar -xf - -C "$scratch"
-            printf "Probe host: %s\n" "$(hostname -s)"
-            bash "$scratch/integration/remote-isolation.sh"'
-}
+source ./remote-probe.sh
 
 sim="$(start_sim "" "$output")"
 peer=(--network host --ipc host)
@@ -70,15 +64,8 @@ docker run --rm "${common[@]}" "${peer[@]}" "${evidence[@]}" "${matched[@]}" "$o
 if [[ "$mode" == hook ]]; then
     docker run --rm "${common[@]}" "${peer[@]}" -e ROS_DOMAIN_ID=0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
         "$observer" bash /probe/isolate.sh 0 >"$output/isolation-same-nuc.log"
-    if ! remote_probe >"$output/isolation-other-nuc.log" 2>&1; then
-        cat "$output/isolation-other-nuc.log" >&2
-        printf 'Cross-NUC probe failed on %s; check the SSH target, configuration, and forwarded agent.\n' "$remote" >&2
-        exit 1
-    fi
-    if grep -Fxq "Probe host: $(hostname -s)" "$output/isolation-other-nuc.log"; then
-        printf 'Cross-NUC probe ran on the simulator host\n' >&2
-        exit 1
-    fi
+    remote_probe 73 isolate "$output" "$output/isolation-other-nuc.log"
+    remote_probe 0 isolate "$output" "$output/isolation-other-nuc-0.log"
     date +%s%N >"$output/isolated_until_ns"
     docker run --rm "${common[@]}" "${peer[@]}" "${evidence[@]}" "${matched[@]}" "$observer" \
         python3 /probe/commands.py drive /evidence
@@ -87,20 +74,13 @@ if [[ "$mode" == hook ]]; then
         python3 /probe/commands.py verify /evidence
     stop_sim "$sim" "$output/sim.log"
     sim=
-    mkdir "$output/negative-control"
-    control="$(start_sim SUBNET "$output/negative-control")"
+    mkdir "$output/positive-control"
+    control="$(start_sim SUBNET "$output/positive-control")"
     for ((attempt=0; attempt<60; attempt++)); do
-        if [[ -s "$output/negative-control/controls.csv" ]]; then break; fi
+        if [[ -s "$output/positive-control/controls.csv" ]]; then break; fi
         [[ "$(docker inspect -f '{{.State.Running}}' "$control")" == true ]]
         sleep 1
     done
-    test -s "$output/negative-control/controls.csv"
-    negative_log="$output/negative-control/remote.log"
-    status=0
-    remote_probe >"$negative_log" 2>&1 || status=$?
-    if [[ "$status" != 1 ]] || ! grep -q '^AssertionError: Discovered /clock$' "$negative_log"; then
-        cat "$negative_log" >&2
-        printf 'Negative control did not detect the SUBNET simulator (probe exit %s)\n' "$status" >&2
-        exit 1
-    fi
+    test -s "$output/positive-control/controls.csv"
+    remote_probe 73 drive "$output/positive-control" "$output/positive-control/remote.log"
 fi

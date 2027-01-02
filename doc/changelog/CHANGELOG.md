@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- LiDAR now publishes `scan` and `points` together at 10 Hz (simulation time). Both use the timestamp of the first available OutputHub step at or after each 0.1 s boundary. Slower sources publish once per available step (#42).
+
 ## [v0.1.0-rc4]
 
 ### Breaking changes

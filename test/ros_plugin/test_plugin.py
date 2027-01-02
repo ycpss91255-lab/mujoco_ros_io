@@ -317,13 +317,30 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
         (PointCloud2, "cloud", "/lidar/points"),
         (Imu, "imu", "/imu/data"),
     )
+    second = 0
+    next_attempt = 0.0
+
+    def receive(name, frame):
+        if frame.header.stamp.sec == second:
+            received[name] = frame
+
+    def publish():
+        nonlocal second, next_attempt
+        if time.monotonic() >= next_attempt:
+            second += 1
+            received.clear()
+            hub.step(second + 0.25)
+            next_attempt = time.monotonic() + 0.25
+
     for msg, name, topic in sensors:
-        peer.create_subscription(msg, topic, lambda frame, *, key=name: received.update({key: frame}), 1)
+        peer.create_subscription(msg, topic, lambda frame, *, key=name: receive(key, frame), 1)
 
     sim.output = hub
     with ExitStack() as cleanup:
         attach_io(sim, cleanup.callback)
-        wait_for(peer, lambda: len(received) == len(sensors), lambda: hub.step(1.25))
+        wait_for(peer, lambda: all(peer.count_publishers(topic) == 1 for _, _, topic in sensors),
+                 lambda: None)
+        wait_for(peer, lambda: len(received) == len(sensors), publish)
         for _, _, topic in sensors:
             endpoint, = peer.get_publishers_info_by_topic(topic)
             qos = endpoint.qos_profile
@@ -339,9 +356,10 @@ def test_sensor_frames_from_output_hub(monkeypatch, peer):
         assert (scan.angle_min, scan.angle_increment, scan.angle_max) == pytest.approx((-0.5, 0.5, 0.5))
         assert list(scan.ranges) == [3.0, np.inf, 2.0]
         assert cloud.header.frame_id == scan.header.frame_id
+        assert cloud.header.stamp == scan.header.stamp == imu.header.stamp
         assert np.frombuffer(bytes(cloud.data), dtype=np.float32) == pytest.approx([1.0, 2.0, 3.0])
         assert imu.header.frame_id == "imu"
-        assert (imu.header.stamp.sec, imu.header.stamp.nanosec) == (1, 250_000_000)
+        assert (imu.header.stamp.sec, imu.header.stamp.nanosec) == (second, 250_000_000)
         assert imu.orientation.w == 1
         assert imu.linear_acceleration.z == pytest.approx(9.81)
 
